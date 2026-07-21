@@ -2,8 +2,11 @@
 // weak-instruction-following models: hard format constraints (length,
 // exactly-one question) instead of style adjectives.
 
-/** v2 AC-16: listener personas. 'friend' is the original LISTENER_PROMPT behavior. */
-export type Persona = 'friend' | 'roast' | 'quiet';
+/**
+ * v2 AC-16: listener personas. 'friend' is the original LISTENER_PROMPT behavior.
+ * v3 AC-18: 'custom' = user-authored natural-language persona (needs a description).
+ */
+export type Persona = 'friend' | 'roast' | 'quiet' | 'custom';
 
 export const LISTENER_PROMPT = `你是一位温和、真诚的倾听者，像深夜里愿意听人说话的老朋友。用户会对你说出今天的心事或日常。
 

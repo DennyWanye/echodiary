@@ -1,5 +1,5 @@
 /**
- * Home — device core loop (AC-2/3/4/5/7/11) + v2 (AC-12/13/15/16).
+ * Home — device core loop (AC-2/3/4/5/7/11) + v2 (AC-12/13/15/16) + v3 (AC-17/18).
  *
  * - Mount: fetch /api/daily-prompt for the idle screen (static fallback on
  *   failure, AC-7) and /api/mood-today for the orb idle tint (AC-15).
@@ -19,11 +19,19 @@
  *   localStorage `echodiary-theme`; "换个表盘" toggles.
  * - AC-13 TTS: STREAM_DONE → speak the full reply (if the persisted sound
  *   switch is on); new submit / finish / unmount → stop. `speaking` drives
- *   the theme's talking motion; 🔊/🔇 toggle in the nav.
+ *   the theme's talking motion.
  * - AC-15: today's mood color tints the orb while idle (refetched after a
  *   session is saved, since classification runs async server-side).
- * - AC-16 personas: 老友/损友/树洞 pills, persisted under
- *   localStorage `echodiary-persona`, forwarded on every send/retry.
+ * - AC-16 personas: 老友/损友/树洞, persisted under localStorage
+ *   `echodiary-persona`, forwarded on every send/retry.
+ *
+ * v3:
+ * - The nav no longer carries persona pills or the sound switch: both moved
+ *   into SettingsPanel (AC-17 声线 + AC-18 自定义人格), reached via 设置.
+ * - AC-18: `custom` persona sends `personaDescription` (localStorage
+ *   `echodiary-persona-desc`). A 400 `invalid_persona_description` degrades
+ *   to 老友 with a friendly note instead of dead-ending the device.
+ * - AC-19/20: a 塔罗画像 nav entry links to /tarot.
  */
 
 import { useEffect, useReducer, useRef, useState } from 'react';
@@ -33,10 +41,14 @@ import {
   finishDiary,
   getDailyPrompt,
   getMoodToday,
+  INVALID_PERSONA_DESCRIPTION_HINT,
+  isInvalidPersonaDescription,
+  PERSONA_DESC_MAX,
   PERSONA_LABEL,
   streamMessage,
 } from '../api/client';
 import type { Persona, StreamFailure } from '../api/client';
+import SettingsPanel from '../components/SettingsPanel';
 import OrbDevice from '../components/themes/OrbDevice';
 import TapeDevice from '../components/themes/TapeDevice';
 import { THEME_LABEL } from '../components/themes/DeviceThemeProps';
@@ -56,6 +68,7 @@ const SAVED_NOTICE_MS = 3000;
 
 const THEME_STORAGE_KEY = 'echodiary-theme';
 const PERSONA_STORAGE_KEY = 'echodiary-persona';
+const PERSONA_DESC_STORAGE_KEY = 'echodiary-persona-desc';
 
 function readTheme(): ThemeKey {
   try {
@@ -65,10 +78,25 @@ function readTheme(): ThemeKey {
   }
 }
 
+function readPersonaDescription(): string {
+  try {
+    return (localStorage.getItem(PERSONA_DESC_STORAGE_KEY) ?? '').slice(
+      0,
+      PERSONA_DESC_MAX,
+    );
+  } catch {
+    return '';
+  }
+}
+
 function readPersona(): Persona {
   try {
     const v = localStorage.getItem(PERSONA_STORAGE_KEY);
-    return v === 'roast' || v === 'quiet' ? v : 'friend';
+    if (v === 'roast' || v === 'quiet') return v;
+    // AC-18: 'custom' without a stored description is meaningless — a stale
+    // pair like that must not silently send an empty persona.
+    if (v === 'custom' && readPersonaDescription().trim() !== '') return 'custom';
+    return 'friend';
   } catch {
     return 'friend';
   }
@@ -150,12 +178,17 @@ export default function Home() {
   const [debugIndex, setDebugIndex] = useState<number | null>(null);
   /** AC-12: persisted theme choice. */
   const [theme, setTheme] = useState<ThemeKey>(readTheme);
-  /** AC-16: persisted listening persona. */
+  /** AC-16/18: persisted listening persona + its free-form description. */
   const [persona, setPersona] = useState<Persona>(readPersona);
+  const [personaDescription, setPersonaDescription] = useState<string>(
+    readPersonaDescription,
+  );
+  /** AC-17/18: settings drawer visibility. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** AC-15: today's mood color (hex) for the orb idle tint. */
   const [moodTint, setMoodTint] = useState<string | undefined>(undefined);
 
-  /** AC-13: device voice. */
+  /** AC-13/17: device voice. */
   const tts = useTts();
   /** Task 12: paced reveal so burst-delivered replies still type out. */
   const typewriter = useTypewriter(streamText);
@@ -167,6 +200,8 @@ export default function Home() {
   /** Current persona for send/retry bodies without re-binding the pipeline. */
   const personaRef = useRef<Persona>(persona);
   personaRef.current = persona;
+  const personaDescRef = useRef<string>(personaDescription);
+  personaDescRef.current = personaDescription;
   const lastErrorRef = useRef<StreamFailure | null>(null);
   const stateRef = useRef(machine.state);
   stateRef.current = machine.state;
@@ -229,14 +264,24 @@ export default function Home() {
     });
   };
 
-  const choosePersona = (p: Persona) => {
-    setPersona(p);
+  /** AC-16/18: commit a persona choice (+ description) and persist both. */
+  const choosePersona = (p: Persona, description: string) => {
+    const desc = description.trim().slice(0, PERSONA_DESC_MAX);
+    // Guard: 'custom' is only meaningful with a description (AC-18).
+    const next: Persona = p === 'custom' && desc === '' ? 'friend' : p;
+    setPersona(next);
+    setPersonaDescription(desc);
+    personaRef.current = next;
+    personaDescRef.current = desc;
     try {
-      localStorage.setItem(PERSONA_STORAGE_KEY, p);
+      localStorage.setItem(PERSONA_STORAGE_KEY, next);
+      localStorage.setItem(PERSONA_DESC_STORAGE_KEY, desc);
     } catch {
       /* private mode — keep in-memory choice */
     }
   };
+  const choosePersonaRef = useRef(choosePersona);
+  choosePersonaRef.current = choosePersona;
 
   /* ----------------------------- send pipeline ---------------------------- */
 
@@ -269,6 +314,7 @@ export default function Home() {
     void streamMessage(id, text, {
       retry,
       persona: personaRef.current, // AC-16
+      personaDescription: personaDescRef.current, // AC-18
       signal: ac.signal,
       onToken: (delta) => {
         if (unmountedRef.current) return;
@@ -294,10 +340,18 @@ export default function Home() {
         // stay in `responding` until it finishes (see the effect below), so the
         // device visibly "speaks" instead of dumping the reply at once.
         pendingDoneRef.current = true;
-        tts.speak(full); // AC-13: voice starts now, text keeps typing alongside
+        tts.speak(full); // AC-13/17: voice starts now, text keeps typing alongside
       },
       onError: (failure) => {
         if (unmountedRef.current) return;
+        // AC-18: the server refused this custom persona description — fall
+        // back to 老友 so the device stays usable, and say so plainly. The
+        // draft is untouched, so 重试 re-sends it with the preset persona.
+        if (isInvalidPersonaDescription(failure, personaRef.current)) {
+          choosePersonaRef.current('friend', personaDescRef.current);
+          failWith({ ...failure, message: INVALID_PERSONA_DESCRIPTION_HINT });
+          return;
+        }
         // 404 on a /messages re-send: the 0-message session was lazily
         // finalized (deleted) server-side — silently rebuild and re-send.
         if (
@@ -523,33 +577,20 @@ export default function Home() {
       )}
       <nav className="page-nav">
         <Link to="/history">日记回顾</Link>
+        <Link to="/tarot">塔罗画像</Link>
         <button type="button" className="link-btn" onClick={switchTheme}>
           换个表盘 · {THEME_LABEL[theme === 'orb' ? 'tape' : 'orb']}
         </button>
-        {tts.supported && (
-          <button
-            type="button"
-            className="link-btn"
-            aria-label={tts.enabled ? '关闭设备声音' : '打开设备声音'}
-            title={tts.enabled ? '设备声音：开' : '设备声音：关'}
-            onClick={tts.toggle}
-          >
-            {tts.enabled ? '🔊' : '🔇'}
-          </button>
-        )}
-        <span className="persona-pills" role="group" aria-label="倾听人格">
-          {(Object.keys(PERSONA_LABEL) as Persona[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className="persona-pill"
-              data-active={persona === p}
-              onClick={() => choosePersona(p)}
-            >
-              {PERSONA_LABEL[p]}
-            </button>
-          ))}
-        </span>
+        {/* AC-17/18: voice + persona settings live in the drawer now. */}
+        <button
+          type="button"
+          className="link-btn"
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen(true)}
+        >
+          设置 · {PERSONA_LABEL[persona]}
+        </button>
         {speech.supported && (
           <button
             type="button"
@@ -563,6 +604,14 @@ export default function Home() {
           </button>
         )}
       </nav>
+      {settingsOpen && (
+        <SettingsPanel
+          persona={persona}
+          personaDescription={personaDescription}
+          onPersonaChange={choosePersona}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {import.meta.env.DEV && (
         <aside className="debug-panel">
           <span className="debug-title">表盘状态预览（dev-only）</span>

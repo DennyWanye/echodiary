@@ -53,6 +53,278 @@
   color: var(--screen-text);
 }
 
+/* ---------------------- SettingsPanel (AC-17 / AC-18) --------------------- */
+
+.settings-panel {
+  width: min(460px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px 22px 24px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-close {
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-size: 22px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+.settings-close:hover {
+  color: var(--screen-text);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-section-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--text-dim);
+}
+
+.settings-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.settings-switch input {
+  accent-color: var(--accent);
+}
+
+.settings-note,
+.settings-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-dim);
+}
+
+.settings-hint {
+  color: var(--light-thinking);
+}
+
+/* --- voice profile cards (AC-17) --- */
+
+.voice-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voice-card {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 14px;
+  background: rgba(10, 11, 16, 0.5);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.voice-card[data-active='true'] {
+  border-color: var(--accent);
+  background: rgba(127, 156, 245, 0.1);
+}
+
+.voice-card-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.voice-card-label {
+  font-size: 15px;
+  color: var(--screen-text);
+}
+
+.voice-card-desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.voice-card-meta {
+  font-size: 11px;
+  color: var(--screen-dim);
+}
+
+.voice-card-try {
+  align-self: center;
+  flex: none;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.settings-advanced-toggle {
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+.settings-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed var(--panel-edge);
+  border-radius: 12px;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.settings-field select {
+  padding: 7px 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+  background: #15161c;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.settings-advanced-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* --- persona cards (AC-16 / AC-18) --- */
+
+.persona-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.persona-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  background: rgba(10, 11, 16, 0.5);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.persona-card:hover {
+  border-color: var(--accent);
+}
+
+.persona-card[data-active='true'] {
+  border-color: var(--accent);
+  background: rgba(127, 156, 245, 0.14);
+}
+
+.persona-card-label {
+  font-size: 14px;
+  color: var(--screen-text);
+}
+
+.persona-card-desc {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.persona-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.persona-custom-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  background: #15161c;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+  resize: vertical;
+}
+
+.persona-custom-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.persona-custom-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.persona-custom-count {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.persona-custom-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.persona-custom-actions .primary-btn {
+  padding: 5px 16px;
+  font-size: 13px;
+}
+
 /* ------------------------------- History --------------------------------- */
 
 .page-history {

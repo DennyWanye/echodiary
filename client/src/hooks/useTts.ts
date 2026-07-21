@@ -1,135 +1,259 @@
 /**
- * useTts (AC-13): window.speechSynthesis wrapper.
+ * useTts (AC-13 + AC-17): device voice, driven through the `TtsProvider`
+ * interface — this hook never touches `speechSynthesis` itself.
  *
- * - Voice pick: first zh-* voice if any (re-picked after `voiceschanged`,
- *   since Chrome loads voices async); otherwise the utterance ships without
- *   an explicit voice and lang 'zh-CN' lets the engine choose. No Chinese
- *   voice available at all → still speaks with whatever the engine does with
- *   zh-CN text, or silently does nothing if unsupported (never throws).
- * - rate 1.05, per spec.
- * - Toggle persisted under localStorage `echodiary-tts` ('on' default | 'off').
- * - speak() while disabled is a no-op; toggling off mid-read stops playback.
+ * Persisted settings (shared by every hook instance through a tiny module
+ * store, so the settings panel and the device screen never drift apart):
+ * - `echodiary-tts`          'on' (default) | 'off'  — sound switch (AC-13)
+ * - `echodiary-voice`        voice profile id, default 'her'  (AC-17)
+ * - `echodiary-voice-manual` exact system voiceURI override, '' = none
+ *
+ * The public contract of v2 (`supported / enabled / toggle / speaking /
+ * speak / stop`) is unchanged; everything else is additive.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  DEFAULT_VOICE_PROFILE_ID,
+  ttsProvider,
+  VOICE_PROFILES,
+} from '../tts';
+import type { TtsSelection, TtsVoiceOption, VoiceProfile } from '../tts';
 
 const TTS_STORAGE_KEY = 'echodiary-tts';
+const VOICE_STORAGE_KEY = 'echodiary-voice';
+const VOICE_MANUAL_STORAGE_KEY = 'echodiary-voice-manual';
 
-function readEnabled(): boolean {
+/* ---------------------------- persisted store ----------------------------- */
+
+export interface TtsSettings {
+  enabled: boolean;
+  voiceProfileId: string;
+  /** '' when no manual override is set. */
+  manualVoiceURI: string;
+}
+
+function readSettings(): TtsSettings {
+  let enabled = true;
+  let voiceProfileId = DEFAULT_VOICE_PROFILE_ID;
+  let manualVoiceURI = '';
   try {
-    return localStorage.getItem(TTS_STORAGE_KEY) !== 'off';
+    enabled = localStorage.getItem(TTS_STORAGE_KEY) !== 'off';
+    const v = localStorage.getItem(VOICE_STORAGE_KEY);
+    if (v && VOICE_PROFILES.some((p) => p.id === v)) voiceProfileId = v;
+    manualVoiceURI = localStorage.getItem(VOICE_MANUAL_STORAGE_KEY) ?? '';
   } catch {
-    return true;
+    // private mode / storage disabled → defaults for this session
   }
+  return { enabled, voiceProfileId, manualVoiceURI };
+}
+
+let settings: TtsSettings = readSettings();
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSettings(): TtsSettings {
+  return settings;
+}
+
+function writeSettings(patch: Partial<TtsSettings>): void {
+  const next = { ...settings, ...patch };
+  if (
+    next.enabled === settings.enabled &&
+    next.voiceProfileId === settings.voiceProfileId &&
+    next.manualVoiceURI === settings.manualVoiceURI
+  ) {
+    return;
+  }
+  settings = next;
+  try {
+    localStorage.setItem(TTS_STORAGE_KEY, next.enabled ? 'on' : 'off');
+    localStorage.setItem(VOICE_STORAGE_KEY, next.voiceProfileId);
+    localStorage.setItem(VOICE_MANUAL_STORAGE_KEY, next.manualVoiceURI);
+  } catch {
+    // keep the in-memory choice
+  }
+  for (const l of listeners) l();
+}
+
+/* --------------------------------- hook ---------------------------------- */
+
+export interface SpeakOptions {
+  /** Bypass the persisted sound switch (explicit user-triggered reads). */
+  force?: boolean;
+  /** One-off profile override — used by the settings panel's 试听 buttons. */
+  voiceProfileId?: string;
+  /** One-off manual system voice override (settings preview). */
+  manualVoiceURI?: string;
 }
 
 export interface UseTtsApi {
-  /** speechSynthesis exists in this browser. */
+  /** The active provider can produce Chinese speech. */
   supported: boolean;
-  /** Persisted user toggle (AC-13 sound switch). */
+  /** Persisted sound switch (AC-13). */
   enabled: boolean;
   toggle: () => void;
-  /** An utterance started by this hook is currently playing. */
+  setEnabled: (on: boolean) => void;
+  /** A read started through this hook is currently playing. */
   speaking: boolean;
-  /**
-   * Read `text` aloud (cancels any previous read). No-op when unsupported or
-   * empty; also gated by the persisted switch unless `force` (explicit
-   * user-requested reads, e.g. the weekly letter's 朗读 button).
-   */
-  speak: (text: string, opts?: { force?: boolean }) => void;
-  /** Stop playback immediately. */
+  /** Read `text` aloud (cancels any previous read). Never throws. */
+  speak: (text: string, opts?: SpeakOptions) => void;
   stop: () => void;
+
+  /* --- AC-17 --- */
+  /** Available tuned profiles (她/他). */
+  profiles: VoiceProfile[];
+  /** Selected profile id, persisted. */
+  voiceProfile: string;
+  setVoiceProfile: (id: string) => void;
+  /** Manual system-voice override ('' = follow the profile), persisted. */
+  manualVoiceURI: string;
+  setManualVoiceURI: (voiceURI: string) => void;
+  /** All Chinese system voices for the advanced dropdown. */
+  listVoices: () => TtsVoiceOption[];
+  /** What would actually be spoken with the current (or given) selection. */
+  describe: (profileId?: string) => TtsSelection | null;
 }
 
 export function useTts(): UseTtsApi {
-  const supported = useMemo(
-    () =>
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window &&
-      typeof window.SpeechSynthesisUtterance === 'function',
-    [],
-  );
-  const [enabled, setEnabled] = useState(readEnabled);
+  const persisted = useSyncExternalStore(subscribe, getSettings, getSettings);
   const [speaking, setSpeaking] = useState(false);
-  const voiceRef = useRef<SpeechSynthesisVoice | null>(null);
-  /** The utterance we own; guards stale onend events from cancelled reads. */
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  /** Chrome fills the voice list asynchronously — re-render when it lands. */
+  const [voicesTick, setVoicesTick] = useState(0);
+  /** Guards stale resolutions from reads that were cancelled/superseded. */
+  const tokenRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  // Pick a Chinese voice now and again after the async voice list arrives.
   useEffect(() => {
-    if (!supported) return;
-    const synth = window.speechSynthesis;
-    const pick = () => {
-      const voices = synth.getVoices();
-      voiceRef.current =
-        voices.find((v) => v.lang.toLowerCase().startsWith('zh')) ?? null;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
     };
-    pick();
-    synth.addEventListener('voiceschanged', pick);
-    return () => synth.removeEventListener('voiceschanged', pick);
-  }, [supported]);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const onChange = () => setVoicesTick((t) => t + 1);
+    try {
+      window.speechSynthesis.addEventListener('voiceschanged', onChange);
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        window.speechSynthesis.removeEventListener('voiceschanged', onChange);
+      } catch {
+        // torn down
+      }
+    };
+  }, []);
+
+  const supported = useMemo(
+    () => ttsProvider.supported(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [voicesTick],
+  );
 
   const stop = useCallback(() => {
-    utteranceRef.current = null;
+    tokenRef.current += 1;
     setSpeaking(false);
-    if (supported) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // silent degrade (AC-13)
-      }
-    }
-  }, [supported]);
+    ttsProvider.stop();
+  }, []);
 
-  const speak = useCallback(
-    (text: string, opts?: { force?: boolean }) => {
-      if (!supported || text.trim() === '') return;
-      // Persisted switch gates passive auto-reads; explicit reads bypass it.
-      // (Read from storage, not state, so long-lived closures never go stale.)
-      if (!opts?.force && !readEnabled()) return;
-      try {
-        const synth = window.speechSynthesis;
-        synth.cancel(); // one voice at a time
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'zh-CN';
-        u.rate = 1.05;
-        if (voiceRef.current) u.voice = voiceRef.current;
-        u.onend = () => {
-          if (utteranceRef.current === u) {
-            utteranceRef.current = null;
-            setSpeaking(false);
-          }
-        };
-        u.onerror = u.onend;
-        utteranceRef.current = u;
-        setSpeaking(true);
-        synth.speak(u);
-      } catch {
-        // silent degrade: no crash when the engine misbehaves (AC-13)
-        utteranceRef.current = null;
-        setSpeaking(false);
-      }
+  const speak = useCallback((text: string, opts?: SpeakOptions) => {
+    if (text.trim() === '') return;
+    // Read the live store (not a captured render value) so long-lived
+    // closures in the send pipeline never act on a stale switch.
+    const current = getSettings();
+    if (!opts?.force && !current.enabled) return;
+    if (!ttsProvider.supported()) return;
+
+    const token = (tokenRef.current += 1);
+    setSpeaking(true);
+    void Promise.resolve(
+      ttsProvider.speak(text, {
+        voiceProfileId: opts?.voiceProfileId ?? current.voiceProfileId,
+        // A one-off profile preview (试听) ignores the manual override.
+        manualVoiceURI:
+          opts?.manualVoiceURI ??
+          (opts?.voiceProfileId ? '' : current.manualVoiceURI),
+      }),
+    )
+      .catch(() => undefined)
+      .then(() => {
+        if (mountedRef.current && tokenRef.current === token) setSpeaking(false);
+      });
+  }, []);
+
+  const setEnabled = useCallback(
+    (on: boolean) => {
+      writeSettings({ enabled: on });
+      if (!on) stop();
     },
-    [supported],
+    [stop],
   );
 
   const toggle = useCallback(() => {
-    setEnabled((prev) => !prev);
+    setEnabled(!getSettings().enabled);
+  }, [setEnabled]);
+
+  const setVoiceProfile = useCallback((id: string) => {
+    writeSettings({ voiceProfileId: id });
   }, []);
 
-  // Persist the toggle + silence the current read when switched off.
-  // (Side effects live here, not in the setState updater — StrictMode safe.)
-  useEffect(() => {
-    try {
-      localStorage.setItem(TTS_STORAGE_KEY, enabled ? 'on' : 'off');
-    } catch {
-      // private mode etc. — toggle still works for this session
-    }
-    if (!enabled) stop();
-  }, [enabled, stop]);
+  const setManualVoiceURI = useCallback((voiceURI: string) => {
+    writeSettings({ manualVoiceURI: voiceURI });
+  }, []);
 
-  // Unmount (leave the page) → stop reading (AC-13).
+  const listVoices = useCallback(
+    () => ttsProvider.listVoices?.() ?? [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [voicesTick],
+  );
+
+  const describe = useCallback(
+    (profileId?: string): TtsSelection | null => {
+      if (!ttsProvider.describe) return null;
+      const current = getSettings();
+      return ttsProvider.describe({
+        voiceProfileId: profileId ?? current.voiceProfileId,
+        manualVoiceURI: profileId ? '' : current.manualVoiceURI,
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [voicesTick, persisted],
+  );
+
+  // Leaving the page stops the read (AC-13).
   useEffect(() => stop, [stop]);
 
-  return { supported, enabled, toggle, speaking, speak, stop };
+  return {
+    supported,
+    enabled: persisted.enabled,
+    toggle,
+    setEnabled,
+    speaking,
+    speak,
+    stop,
+    profiles: VOICE_PROFILES,
+    voiceProfile: persisted.voiceProfileId,
+    setVoiceProfile,
+    manualVoiceURI: persisted.manualVoiceURI,
+    setManualVoiceURI,
+    listVoices,
+    describe,
+  };
 }

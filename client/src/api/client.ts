@@ -169,14 +169,42 @@ export async function getMoodToday(): Promise<MoodToday> {
   return request<MoodToday>('/api/mood-today');
 }
 
-/** AC-16 listening personas. */
-export type Persona = 'friend' | 'roast' | 'quiet';
+/** AC-16 listening personas + AC-18 free-form custom persona. */
+export type Persona = 'friend' | 'roast' | 'quiet' | 'custom';
 
 export const PERSONA_LABEL: Record<Persona, string> = {
   friend: '老友',
   roast: '损友',
   quiet: '树洞',
+  custom: '自定义',
 };
+
+/** AC-18: max length of the natural-language persona description. */
+export const PERSONA_DESC_MAX = 300;
+
+/** Server rejection code for a persona description it will not run (AC-18). */
+export const INVALID_PERSONA_DESCRIPTION = 'invalid_persona_description';
+
+/** Friendly copy shown when the server refuses a custom description. */
+export const INVALID_PERSONA_DESCRIPTION_HINT =
+  '这段人格描述没被接受，换个说法试试（先用老友陪你说）';
+
+/**
+ * True when a stream failure is the server refusing this custom persona.
+ *
+ * The contract code is `invalid_persona_description`; the second branch also
+ * catches a server that has not shipped custom-persona support yet (it answers
+ * 400 `invalid_persona` to the unknown enum value) so the device degrades
+ * gracefully instead of dead-ending on an opaque error.
+ */
+export function isInvalidPersonaDescription(
+  failure: StreamFailure,
+  persona?: Persona,
+): boolean {
+  if (failure.status !== 400) return false;
+  if (failure.message.includes(INVALID_PERSONA_DESCRIPTION)) return true;
+  return persona === 'custom' && failure.message.includes('persona');
+}
 
 /* ------------------------- SSE streaming (chat) -------------------------- */
 
@@ -201,6 +229,12 @@ export interface StreamMessageOptions {
   retry?: boolean;
   /** AC-16 listening persona, forwarded on both /messages and /retry bodies. */
   persona?: Persona;
+  /**
+   * AC-18: natural-language persona description, sent alongside
+   * `persona: 'custom'`. Rejected descriptions come back as a connect-phase
+   * 400 with `error: 'invalid_persona_description'`.
+   */
+  personaDescription?: string;
   signal?: AbortSignal;
   onToken: (delta: string) => void;
   onDone: (full: string) => void;
@@ -216,18 +250,34 @@ export async function streamMessage(
   content: string | undefined,
   options: StreamMessageOptions,
 ): Promise<void> {
-  const { retry = false, persona, signal, onToken, onDone, onError } = options;
+  const {
+    retry = false,
+    persona,
+    personaDescription,
+    signal,
+    onToken,
+    onDone,
+    onError,
+  } = options;
   const url = retry
     ? `/api/diaries/${encodeURIComponent(diaryId)}/retry`
     : `/api/diaries/${encodeURIComponent(diaryId)}/messages`;
+
+  // AC-16/AC-18: persona (+ its description when custom) rides along on both
+  // first-send and retry bodies. The description is omitted for the three
+  // preset personas so the server never has to ignore a stale field.
+  const body: Record<string, unknown> = { persona };
+  if (!retry) body.content = content;
+  if (persona === 'custom' && personaDescription && personaDescription.trim() !== '') {
+    body.personaDescription = personaDescription.trim();
+  }
 
   let res: Response;
   try {
     res = await fetch(url, {
       method: 'POST',
       headers: JSON_HEADERS,
-      // AC-16: persona rides along on both first-send and retry bodies.
-      body: retry ? JSON.stringify({ persona }) : JSON.stringify({ content, persona }),
+      body: JSON.stringify(body),
       signal,
     });
   } catch (err) {
