@@ -2,16 +2,19 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from './env.js';
+import { diariesRouter } from './routes/diaries.js';
+import { cardsRouter } from './routes/cards.js';
+import { shareRouter } from './routes/share.js';
+import { miscRouter } from './routes/misc.js';
 
 const app = express();
 app.use(express.json());
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, mock: env.LLM_MOCK !== '' });
-});
-
-// Routers are mounted here as they land (Task 4/5):
-// app.use('/api', diariesRouter); app.use('/api', cardsRouter); ...
+// API routes (misc carries /api/health and /api/daily-prompt).
+app.use('/api', miscRouter);
+app.use('/api', diariesRouter);
+app.use('/api', cardsRouter);
+app.use('/api', shareRouter);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientDist = path.resolve(__dirname, '../../client/dist');
@@ -24,6 +27,11 @@ app.get(/^\/(?!api\/).*/, (_req, res) => {
 
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err);
+  // SSE routes report failures in-stream; once headers are out we can only end the stream.
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
   res.status(500).json({ error: 'internal_error', message: err.message });
 });
 

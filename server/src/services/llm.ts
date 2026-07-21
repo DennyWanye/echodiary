@@ -1,0 +1,252 @@
+import OpenAI from 'openai';
+import { env } from '../env.js';
+import { ANONYMIZER_PROMPT, DAILY_PROMPT_PROMPT, LISTENER_PROMPT } from '../prompts.js';
+
+// ---------- errors ----------
+
+export class LlmTimeoutError extends Error {
+  constructor(message = 'LLM call timed out') {
+    super(message);
+    this.name = 'LlmTimeoutError';
+  }
+}
+
+export class LlmFormatError extends Error {
+  constructor(message = 'LLM returned unparseable output') {
+    super(message);
+    this.name = 'LlmFormatError';
+  }
+}
+
+// ---------- types / constants ----------
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AnonymizedCard {
+  title: string;
+  content: string;
+}
+
+const FIRST_TOKEN_TIMEOUT_MS = 15_000;
+const NON_STREAM_TIMEOUT_MS = 20_000;
+const MOCK_TOKEN_INTERVAL_MS = 50;
+
+// Call counter logs — verification scripts assert cache hits by counting these lines.
+const callCounts: Record<string, number> = { respond: 0, anonymize: 0, dailyPrompt: 0 };
+function logCall(name: 'respond' | 'anonymize' | 'dailyPrompt'): void {
+  callCounts[name] = (callCounts[name] ?? 0) + 1;
+  console.log(`[llm] ${name} call #${callCounts[name]} (mock=${env.LLM_MOCK || 'off'})`);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// ---------- openai client (lazy; not constructed in mock mode) ----------
+
+let _client: OpenAI | null = null;
+function client(): OpenAI {
+  if (!_client) {
+    const base = env.OPENAI_BASE_URL.replace(/\/+$/, '');
+    _client = new OpenAI({
+      apiKey: env.OPENAI_API_KEY,
+      baseURL: /\/v1$/.test(base) ? base : `${base}/v1`,
+    });
+  }
+  return _client;
+}
+
+// ---------- first-token timeout wrapper ----------
+
+async function* withFirstTokenTimeout(
+  source: AsyncIterable<string>,
+  ms: number,
+): AsyncGenerator<string> {
+  const it = source[Symbol.asyncIterator]();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new LlmTimeoutError(`no first token within ${ms}ms`)),
+        ms,
+      );
+    });
+    const first = await Promise.race([it.next(), timeout]);
+    clearTimeout(timer);
+    timer = undefined;
+    if (first.done) return;
+    yield first.value;
+    // After the first token, consume the stream normally (no per-token timeout).
+    while (true) {
+      const next = await it.next();
+      if (next.done) return;
+      yield next.value;
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+    void it.return?.();
+  }
+}
+
+// ---------- mock stubs (LLM_MOCK=1 | stream-error | timeout) ----------
+
+const MOCK_REPLY =
+  '听起来今天真的挺累的，一天三个会已经够呛，外卖还送错，换谁都会想直接躺平。现在到家了，你最想先做点什么让自己舒服一点？';
+
+const MOCK_CARD: AnonymizedCard = {
+  title: '和同事的一场争执',
+  content:
+    '今天和一位同事因为工作上的项目起了争执，心里憋着一股火。加上住的事情一直没有着落，感觉生活和工作一起压过来，整个人都烦透了。晚上安静下来想想，其实最想要的不过是一点顺利和安稳。',
+};
+
+const MOCK_DAILY_PROMPT = '今天有没有哪个瞬间，让你想找个人说说？';
+
+async function* mockRespondSource(): AsyncGenerator<string> {
+  if (env.LLM_MOCK === 'timeout') {
+    // First token hangs 16s — the 15s first-token race must fire before this yields.
+    await sleep(16_000);
+    yield MOCK_REPLY;
+    return;
+  }
+  if (env.LLM_MOCK === 'stream-error') {
+    // Two tokens, then a mid-stream interruption (Task 9 stream-error drill).
+    yield '听起来';
+    await sleep(MOCK_TOKEN_INTERVAL_MS);
+    yield '今天';
+    await sleep(MOCK_TOKEN_INTERVAL_MS);
+    throw new Error('mock stream interrupted');
+  }
+  // LLM_MOCK=1: fixed reply streamed ~50ms/token.
+  const chars = Array.from(MOCK_REPLY);
+  for (let i = 0; i < chars.length; i += 2) {
+    yield chars.slice(i, i + 2).join('');
+    await sleep(MOCK_TOKEN_INTERVAL_MS);
+  }
+}
+
+// ---------- respond (streaming) ----------
+
+async function* realRespondSource(history: ChatMessage[]): AsyncGenerator<string> {
+  const stream = await client().chat.completions.create({
+    model: env.LLM_MODEL,
+    temperature: 0.7,
+    stream: true,
+    messages: [{ role: 'system' as const, content: LISTENER_PROMPT }, ...history],
+  });
+  for await (const chunk of stream) {
+    const token = chunk.choices[0]?.delta?.content;
+    if (token) yield token;
+  }
+}
+
+export function respond(history: ChatMessage[]): AsyncIterable<string> {
+  logCall('respond');
+  const source = env.LLM_MOCK ? mockRespondSource() : realRespondSource(history);
+  return withFirstTokenTimeout(source, FIRST_TOKEN_TIMEOUT_MS);
+}
+
+// ---------- non-stream helpers ----------
+
+function isAbortLike(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    err.name === 'AbortError' ||
+    err.name === 'TimeoutError' ||
+    err.name === 'APIUserAbortError' ||
+    /abort|timed? ?out/i.test(err.message)
+  );
+}
+
+async function nonStreamCompletion(
+  systemPrompt: string,
+  userMessages: string[],
+): Promise<string> {
+  try {
+    const completion = await client().chat.completions.create(
+      {
+        model: env.LLM_MODEL,
+        messages: [
+          { role: 'system' as const, content: systemPrompt },
+          ...userMessages.map((content) => ({ role: 'user' as const, content })),
+        ],
+      },
+      { signal: AbortSignal.timeout(NON_STREAM_TIMEOUT_MS) },
+    );
+    return completion.choices[0]?.message?.content ?? '';
+  } catch (err) {
+    if (isAbortLike(err)) throw new LlmTimeoutError(`no response within ${NON_STREAM_TIMEOUT_MS}ms`);
+    throw err;
+  }
+}
+
+// ---------- anonymize (JSON output, fence-strip + balanced-brace + one retry) ----------
+
+function extractBalancedJsonObject(raw: string): string | null {
+  const start = raw.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return raw.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+function parseCardJson(raw: string): AnonymizedCard {
+  // 1) strip markdown code fences  2) take first balanced {...} span  3) JSON.parse
+  const stripped = raw.replace(/```(?:json)?/gi, '').trim();
+  const candidate = extractBalancedJsonObject(stripped);
+  if (!candidate) throw new LlmFormatError('no JSON object found in output');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    throw new LlmFormatError('JSON.parse failed on extracted object');
+  }
+  const obj = parsed as { title?: unknown; content?: unknown };
+  if (typeof obj.title !== 'string' || typeof obj.content !== 'string' || !obj.title || !obj.content) {
+    throw new LlmFormatError('JSON missing string title/content');
+  }
+  return { title: obj.title, content: obj.content };
+}
+
+export async function anonymize(text: string): Promise<AnonymizedCard> {
+  logCall('anonymize');
+  if (env.LLM_MOCK) return { ...MOCK_CARD };
+
+  const raw = await nonStreamCompletion(ANONYMIZER_PROMPT, [text]);
+  try {
+    return parseCardJson(raw);
+  } catch (err) {
+    if (!(err instanceof LlmFormatError)) throw err;
+    // Retry once with an explicit JSON-only instruction appended.
+    const retryRaw = await nonStreamCompletion(ANONYMIZER_PROMPT, [
+      text,
+      '只输出 JSON 对象，不要任何其他内容。',
+    ]);
+    return parseCardJson(retryRaw); // throws LlmFormatError again on failure (route → 502)
+  }
+}
+
+// ---------- daily prompt ----------
+
+export async function dailyPrompt(): Promise<string> {
+  logCall('dailyPrompt');
+  if (env.LLM_MOCK) return MOCK_DAILY_PROMPT;
+  const raw = await nonStreamCompletion(DAILY_PROMPT_PROMPT, ['请给出今天的开口引子。']);
+  const line = raw.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
+  if (!line) throw new LlmFormatError('empty daily prompt');
+  return line;
+}
