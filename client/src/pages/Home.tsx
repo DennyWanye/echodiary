@@ -20,7 +20,13 @@
  */
 
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+// PROTOTYPE imports — throwaway variant exploration, DEV-only (see prototype/NOTES.md)
+import PrototypeSwitcher from './prototype/PrototypeSwitcher';
+import VariantEink from './prototype/VariantEink';
+import VariantTape from './prototype/VariantTape';
+import VariantOrb from './prototype/VariantOrb';
+import type { DeviceVariantProps } from './prototype/DeviceVariantProps';
 import {
   createDiary,
   finishDiary,
@@ -107,6 +113,8 @@ export default function Home() {
   /** Bumped on any user interaction — resets the 3-minute idle timer. */
   const [activityTick, setActivityTick] = useState(0);
   const [debugIndex, setDebugIndex] = useState<number | null>(null);
+  // PROTOTYPE — ?variant= reader for the throwaway design variants.
+  const [searchParams] = useSearchParams();
 
   /** Lazy-created diary session id; null = no session yet (or just finished). */
   const diaryIdRef = useRef<string | null>(null);
@@ -373,12 +381,41 @@ export default function Home() {
 
   const bumpActivity = () => setActivityTick((t) => t + 1);
 
+  // PROTOTYPE — variant selection via ?variant=, DEV-only; production always 'classic'.
+  const variantKey = import.meta.env.DEV ? (searchParams.get('variant') ?? 'classic') : 'classic';
+  const variantProps: DeviceVariantProps = {
+    state,
+    ctx,
+    dailyPrompt,
+    interimText: preset?.interimText ?? interimText,
+    streamText: preset?.streamText ?? streamText,
+    errorMessage: preset?.errorMessage ?? errorMessage,
+    idleHint,
+    savedNotice,
+    showTextInput,
+    textPrefill,
+    busy,
+    onPressStart: handlePressStart,
+    onPressEnd: handlePressEnd,
+    onSubmitText: submitText,
+    onFinish: finalizeSession,
+    onRetry: handleRetry,
+    onGiveUp: handleGiveUp,
+  };
+
   return (
     <main
       className="page-home"
       onPointerDown={bumpActivity}
       onKeyDown={bumpActivity}
     >
+      {variantKey === 'eink' ? (
+        <VariantEink {...variantProps} />
+      ) : variantKey === 'tape' ? (
+        <VariantTape {...variantProps} />
+      ) : variantKey === 'orb' ? (
+        <VariantOrb {...variantProps} />
+      ) : (
       <DeviceShell
         state={state}
         statusLight={<StatusLight state={state} />}
@@ -414,6 +451,18 @@ export default function Home() {
           ) : undefined
         }
       />
+      )}
+      {import.meta.env.DEV && (
+        <PrototypeSwitcher
+          current={variantKey}
+          variants={[
+            ['classic', '现行·拟物床头'],
+            ['eink', '纸页·墨水屏'],
+            ['tape', '答录机·磁带机'],
+            ['orb', '光球·无屏氛围'],
+          ]}
+        />
+      )}
       <nav className="page-nav">
         <Link to="/history">日记回顾</Link>
         {speech.supported && (
