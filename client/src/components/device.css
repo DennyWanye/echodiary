@@ -4,6 +4,7 @@
  * ============================================================ */
 
 .device-room {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -12,20 +13,90 @@
   gap: 20px;
   padding: 40px 16px 16px;
   background: radial-gradient(circle at 50% 18%, #1a1c26 0%, var(--bg-room) 65%);
+  overflow: hidden;
+}
+
+/* --------- ambient room glow: the room breathes with the device (T12) ---- */
+
+.device-ambient {
+  position: absolute;
+  top: 4%;
+  left: 50%;
+  width: 760px;
+  height: 560px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    var(--ambient-color, var(--light-idle)) 0%,
+    transparent 62%
+  );
+  opacity: 0.07;
+  filter: blur(40px);
+  transition: opacity 1s ease;
+}
+
+.device-room[data-state='idle'] .device-ambient {
+  --ambient-color: var(--light-idle);
+  opacity: 0.07;
+}
+
+.device-room[data-state='listening'] .device-ambient {
+  --ambient-color: var(--light-listening);
+  opacity: 0.16;
+}
+
+.device-room[data-state='thinking'] .device-ambient {
+  --ambient-color: var(--light-thinking);
+  opacity: 0.1;
+  animation: ambient-breathe 1.8s ease-in-out infinite;
+}
+
+.device-room[data-state='responding'] .device-ambient {
+  --ambient-color: var(--light-responding);
+  opacity: 0.18;
+}
+
+.device-room[data-state='error'] .device-ambient {
+  --ambient-color: var(--light-error);
+  opacity: 0.13;
+}
+
+@keyframes ambient-breathe {
+  0%,
+  100% {
+    opacity: 0.06;
+  }
+  50% {
+    opacity: 0.16;
+  }
 }
 
 .device-body {
+  position: relative;
   width: min(420px, 92vw);
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 22px 22px 26px;
+  padding: 22px 22px 30px;
   border: 1px solid var(--panel-edge);
   border-radius: 32px;
   background: linear-gradient(180deg, #23242c, #191a20);
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* speaker grille: two rows of punched dots under the talk button (T12) */
+.device-grille {
+  align-self: center;
+  width: 132px;
+  height: 9px;
+  background-image: radial-gradient(circle, #0c0d12 1.6px, transparent 1.8px);
+  background-size: 11px 5px;
+  background-position: center;
+  opacity: 0.9;
 }
 
 .device-top {
@@ -152,13 +223,31 @@
   padding: 18px 16px;
   border: 1px solid #04050a;
   border-radius: 18px;
-  background: var(--screen-bg);
+  background:
+    radial-gradient(ellipse at 50% -30%, rgba(255, 255, 255, 0.035), transparent 55%),
+    var(--screen-bg);
   box-shadow:
     inset 0 0 24px rgba(0, 0, 0, 0.8),
     inset 0 0 60px rgba(110, 168, 255, 0.04);
   color: var(--screen-text);
   text-align: center;
   overflow: hidden;
+}
+
+/* content fades in whenever the state swaps the screen children (T12) */
+.device-screen > * {
+  animation: screen-fade 0.4s ease both;
+}
+
+@keyframes screen-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .screen-hint {

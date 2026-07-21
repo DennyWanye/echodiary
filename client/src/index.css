@@ -95,15 +95,37 @@ a {
 .page-nav {
   display: flex;
   justify-content: center;
-  gap: 16px;
+  gap: 12px;
   padding: 10px 0 24px;
-  font-size: 14px;
+  font-size: 13px;
+}
+
+/* nav entries read as soft pills, not hyperlinks (T12) */
+.page-nav a,
+.page-nav .link-btn {
+  padding: 6px 16px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 999px;
+  background: rgba(29, 30, 38, 0.6);
+  color: var(--text-dim);
+  text-decoration: none;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.page-nav a:hover,
+.page-nav .link-btn:hover {
+  color: var(--screen-text);
+  border-color: var(--accent);
 }
 
 .debug-panel {
   position: fixed;
   right: 12px;
   bottom: 12px;
+  opacity: 0.25;
+  transition: opacity 0.2s ease;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -114,6 +136,10 @@ a {
   border-radius: 10px;
   background: rgba(20, 21, 28, 0.9);
   font-size: 12px;
+}
+
+.debug-panel:hover {
+  opacity: 1;
 }
 
 .debug-panel .debug-title {

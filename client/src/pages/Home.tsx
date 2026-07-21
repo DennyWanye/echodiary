@@ -119,14 +119,16 @@ export default function Home() {
   const unmountedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Reset on every mount: StrictMode dev runs mount→cleanup→mount, and a
+    // stale `true` here silently kills the whole send pipeline.
+    unmountedRef.current = false;
+    return () => {
       unmountedRef.current = true;
       abortRef.current?.abort();
       for (const id of timersRef.current) window.clearTimeout(id);
-    },
-    [],
-  );
+    };
+  }, []);
 
   // AC-7: daily prompt on the idle screen; fetch failure keeps `undefined`
   // and DeviceScreen falls back to the static prompt (never a blank screen).
@@ -378,6 +380,7 @@ export default function Home() {
       onKeyDown={bumpActivity}
     >
       <DeviceShell
+        state={state}
         statusLight={<StatusLight state={state} />}
         screen={
           <DeviceScreen
