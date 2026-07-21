@@ -1,15 +1,22 @@
 /**
- * History (Task 10 / AC-6/8/9): date-desc diary list with summaries,
- * empty-state guidance, inline detail (full user/assistant conversation),
- * "进行中" badge for still-open diaries (card generation disabled for them),
- * and the CardPreviewModal entry point.
+ * History (AC-6/8/9): date-desc diary list with summaries, empty-state
+ * guidance, inline detail (full user/assistant conversation), "进行中" badge
+ * for still-open diaries (card generation disabled for them), and the
+ * CardPreviewModal entry point.
+ *
+ * v2:
+ * - AC-14: "本周回声" header button → WeeklyEchoModal (letter view).
+ * - AC-15: each list item shows a 3px mood color bar + a small mood label
+ *   chip (hidden while the diary has no mood classification yet).
  */
 
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getDiary, listDiaries } from '../api/client';
 import type { DiaryDetail, DiarySummary } from '../api/client';
+import { moodHex } from '../mood';
 import CardPreviewModal from './CardPreviewModal';
+import WeeklyEchoModal from './WeeklyEchoModal';
 import './pages.css';
 
 function formatDate(iso: string): string {
@@ -33,6 +40,8 @@ export default function History() {
   const [detailError, setDetailError] = useState<string | null>(null);
   /** Diary id whose CardPreviewModal is open; null = closed. */
   const [cardDiaryId, setCardDiaryId] = useState<string | null>(null);
+  /** AC-14: 本周回声 letter modal. */
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,7 +91,16 @@ export default function History() {
     <main className="page-history">
       <header className="page-history-header">
         <h1>日记回顾</h1>
-        <Link to="/">回到设备</Link>
+        <div className="page-history-header-actions">
+          <button
+            type="button"
+            className="weekly-echo-btn"
+            onClick={() => setWeeklyOpen(true)}
+          >
+            ✉ 本周回声
+          </button>
+          <Link to="/">回到设备</Link>
+        </div>
       </header>
 
       {listError && <p className="page-note">{listError}</p>}
@@ -102,12 +120,21 @@ export default function History() {
         <ul className="history-list">
           {diaries.map((diary) => {
             const selected = selectedId === diary.id;
+            // AC-15: mood color bar + label chip (absent until classified).
+            const mood = moodHex(diary.moodColor);
             return (
               <li
                 key={diary.id}
                 className="history-item"
                 data-selected={selected}
               >
+                {mood && (
+                  <span
+                    className="history-mood-bar"
+                    style={{ background: mood }}
+                    aria-hidden="true"
+                  />
+                )}
                 <button
                   type="button"
                   className="history-item-head"
@@ -117,6 +144,14 @@ export default function History() {
                     <span>{formatDate(diary.createdAt)}</span>
                     {diary.status === 'open' && (
                       <span className="history-badge">进行中</span>
+                    )}
+                    {mood && diary.moodLabel && (
+                      <span
+                        className="history-mood-chip"
+                        style={{ borderColor: mood, color: mood }}
+                      >
+                        {diary.moodLabel}
+                      </span>
                     )}
                   </span>
                   <span className="history-item-summary">
@@ -177,6 +212,8 @@ export default function History() {
           onClose={() => setCardDiaryId(null)}
         />
       )}
+
+      {weeklyOpen && <WeeklyEchoModal onClose={() => setWeeklyOpen(false)} />}
     </main>
   );
 }

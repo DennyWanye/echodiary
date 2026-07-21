@@ -1,53 +1,78 @@
 /**
- * Home — device core loop (Task 9 / AC-2/3/4/5/7/11).
+ * Home — device core loop (AC-2/3/4/5/7/11) + v2 (AC-12/13/15/16).
  *
- * - Mount: fetch /api/daily-prompt for the idle screen (static fallback on failure, AC-7).
+ * - Mount: fetch /api/daily-prompt for the idle screen (static fallback on
+ *   failure, AC-7) and /api/mood-today for the orb idle tint (AC-15).
  * - Submit (voice final or text): lazy POST /api/diaries, then thinking →
  *   streamMessage → first token flips to responding (typewriter) → done back
  *   to idle with the reply kept on screen ("继续说 / 存好了", AC-3/4).
  * - "存好了": finishDiary → "已存好，明天见" 3s → fresh idle session (AC-5).
- * - Idle auto-finish: sessionOpen && (idle|error) for 3 minutes → finish;
- *   any interaction resets the timer (AC-5, second guard beside the server's
- *   lazy finalize).
- * - Error split (AC-11): connect phase (user message NOT stored) → retry
- *   re-sends the draft via POST /messages; stream phase (message stored) →
- *   retry via POST /retry. connect + 404 → the 0-message session was lazily
- *   deleted server-side: silently rebuild the diary and re-send the draft.
- *   Giving up a connect failure force-shows TextInputFallback prefilled with
- *   the draft — zero content loss either way.
- * - S-5 guard: empty/whitespace input never sends a request (voice side is
- *   covered by useSpeech onEmpty; text side re-guarded here).
+ * - Idle auto-finish: sessionOpen && (idle|error) for 3 minutes → finish.
+ * - Error split (AC-11): connect phase (message NOT stored) → retry re-sends
+ *   the draft; stream phase (stored) → POST /retry. connect+404 → silently
+ *   rebuild the lazily-deleted session. Give-up on connect failure hands the
+ *   draft to the text input — zero content loss.
+ * - S-5 guard: empty/whitespace input never sends a request.
+ *
+ * v2:
+ * - AC-12 dual themes: OrbDevice / TapeDevice, persisted under
+ *   localStorage `echodiary-theme`; "换个表盘" toggles.
+ * - AC-13 TTS: STREAM_DONE → speak the full reply (if the persisted sound
+ *   switch is on); new submit / finish / unmount → stop. `speaking` drives
+ *   the theme's talking motion; 🔊/🔇 toggle in the nav.
+ * - AC-15: today's mood color tints the orb while idle (refetched after a
+ *   session is saved, since classification runs async server-side).
+ * - AC-16 personas: 老友/损友/树洞 pills, persisted under
+ *   localStorage `echodiary-persona`, forwarded on every send/retry.
  */
 
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-// PROTOTYPE imports — throwaway variant exploration, DEV-only (see prototype/NOTES.md)
-import PrototypeSwitcher from './prototype/PrototypeSwitcher';
-import VariantEink from './prototype/VariantEink';
-import VariantTape from './prototype/VariantTape';
-import VariantOrb from './prototype/VariantOrb';
-import type { DeviceVariantProps } from './prototype/DeviceVariantProps';
+import { Link } from 'react-router-dom';
 import {
   createDiary,
   finishDiary,
   getDailyPrompt,
+  getMoodToday,
+  PERSONA_LABEL,
   streamMessage,
 } from '../api/client';
-import type { StreamFailure } from '../api/client';
-import DeviceScreen from '../components/DeviceScreen';
-import DeviceShell from '../components/DeviceShell';
-import StatusLight from '../components/StatusLight';
-import TalkButton from '../components/TalkButton';
-import TextInputFallback from '../components/TextInputFallback';
+import type { Persona, StreamFailure } from '../api/client';
+import OrbDevice from '../components/themes/OrbDevice';
+import TapeDevice from '../components/themes/TapeDevice';
+import { THEME_LABEL } from '../components/themes/DeviceThemeProps';
+import type { DeviceThemeProps, ThemeKey } from '../components/themes/DeviceThemeProps';
 import { useSpeech } from '../hooks/useSpeech';
+import { useTts } from '../hooks/useTts';
+import { useTypewriter } from '../hooks/useTypewriter';
 import { deviceReducer, initialMachine } from '../machine/deviceState';
 import type { DeviceCtx, DeviceState } from '../machine/deviceState';
+import { moodHex } from '../mood';
 import './pages.css';
 
 /** AC-5: auto-finish after 3 minutes of idle/error while a session is open. */
 const IDLE_FINISH_MS = 3 * 60 * 1000;
 /** "已存好，明天见" notice duration before resetting to a fresh session. */
 const SAVED_NOTICE_MS = 3000;
+
+const THEME_STORAGE_KEY = 'echodiary-theme';
+const PERSONA_STORAGE_KEY = 'echodiary-persona';
+
+function readTheme(): ThemeKey {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'tape' ? 'tape' : 'orb';
+  } catch {
+    return 'orb';
+  }
+}
+
+function readPersona(): Persona {
+  try {
+    const v = localStorage.getItem(PERSONA_STORAGE_KEY);
+    return v === 'roast' || v === 'quiet' ? v : 'friend';
+  } catch {
+    return 'friend';
+  }
+}
 
 interface DebugPreset {
   label: string;
@@ -56,9 +81,10 @@ interface DebugPreset {
   interimText?: string;
   streamText?: string;
   errorMessage?: string;
+  speaking?: boolean;
 }
 
-// Dev-only five-state presets for eyeballing light effects + screen matrix.
+// Dev-only presets for eyeballing both themes' five states + speaking motion.
 const DEBUG_PRESETS: DebugPreset[] = [
   { label: 'idle·新会话', state: 'idle', ctx: { sessionOpen: false } },
   {
@@ -91,6 +117,15 @@ const DEBUG_PRESETS: DebugPreset[] = [
     streamText: '听起来今天真的很累，三个会连着开',
   },
   {
+    label: 'speaking·TTS',
+    state: 'idle',
+    ctx: {
+      sessionOpen: true,
+      lastReply: '听起来今天真的很累，三个会连着开，外卖还送错了确实添堵。',
+    },
+    speaking: true,
+  },
+  {
     label: 'error',
     state: 'error',
     ctx: { sessionOpen: true, draft: '今天上了一天班。' },
@@ -108,23 +143,37 @@ export default function Home() {
   const [savedNotice, setSavedNotice] = useState(false);
   /** Text fallback forced visible (speech unavailable / connect give-up / user toggle). */
   const [textInputVisible, setTextInputVisible] = useState(false);
-  /** Prefill handed to TextInputFallback after a connect-phase give-up. */
+  /** Prefill handed to the text input after a connect-phase give-up. */
   const [textPrefill, setTextPrefill] = useState<string | undefined>(undefined);
   /** Bumped on any user interaction — resets the 3-minute idle timer. */
   const [activityTick, setActivityTick] = useState(0);
   const [debugIndex, setDebugIndex] = useState<number | null>(null);
-  // PROTOTYPE — ?variant= reader for the throwaway design variants.
-  const [searchParams] = useSearchParams();
+  /** AC-12: persisted theme choice. */
+  const [theme, setTheme] = useState<ThemeKey>(readTheme);
+  /** AC-16: persisted listening persona. */
+  const [persona, setPersona] = useState<Persona>(readPersona);
+  /** AC-15: today's mood color (hex) for the orb idle tint. */
+  const [moodTint, setMoodTint] = useState<string | undefined>(undefined);
+
+  /** AC-13: device voice. */
+  const tts = useTts();
+  /** Task 12: paced reveal so burst-delivered replies still type out. */
+  const typewriter = useTypewriter(streamText);
 
   /** Lazy-created diary session id; null = no session yet (or just finished). */
   const diaryIdRef = useRef<string | null>(null);
   /** Mirror of the submitted text for retry routing (ctx.draft drives the screen). */
   const draftRef = useRef<string | undefined>(undefined);
+  /** Current persona for send/retry bodies without re-binding the pipeline. */
+  const personaRef = useRef<Persona>(persona);
+  personaRef.current = persona;
   const lastErrorRef = useRef<StreamFailure | null>(null);
   const stateRef = useRef(machine.state);
   stateRef.current = machine.state;
   const abortRef = useRef<AbortController | null>(null);
   const unmountedRef = useRef(false);
+  /** Set at stream end; the typewriter effect fires STREAM_DONE once caught up. */
+  const pendingDoneRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -139,7 +188,7 @@ export default function Home() {
   }, []);
 
   // AC-7: daily prompt on the idle screen; fetch failure keeps `undefined`
-  // and DeviceScreen falls back to the static prompt (never a blank screen).
+  // and the theme falls back to the static prompt (never a blank screen).
   useEffect(() => {
     let cancelled = false;
     getDailyPrompt()
@@ -147,18 +196,56 @@ export default function Home() {
         if (!cancelled) setDailyPrompt(p);
       })
       .catch(() => {
-        /* static fallback in DeviceScreen */
+        /* static fallback inside the theme */
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  // AC-15: today's mood tint (404 = no mood yet → keep default warm white).
+  const fetchMoodTint = () => {
+    getMoodToday()
+      .then((m) => {
+        if (!unmountedRef.current) setMoodTint(moodHex(m.color));
+      })
+      .catch(() => {
+        /* no mood today (404) or transient failure — default tint */
+      });
+  };
+  useEffect(fetchMoodTint, []);
+
+  /* ------------------------- theme / persona / tts ------------------------ */
+
+  const switchTheme = () => {
+    setTheme((prev) => {
+      const next: ThemeKey = prev === 'orb' ? 'tape' : 'orb';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        /* private mode — keep in-memory choice */
+      }
+      return next;
+    });
+  };
+
+  const choosePersona = (p: Persona) => {
+    setPersona(p);
+    try {
+      localStorage.setItem(PERSONA_STORAGE_KEY, p);
+    } catch {
+      /* private mode — keep in-memory choice */
+    }
+  };
+
   /* ----------------------------- send pipeline ---------------------------- */
 
   const failWith = (failure: StreamFailure) => {
     lastErrorRef.current = failure;
     setErrorMessage(failure.message);
+    // A mid-stream failure must not leave a pending STREAM_DONE armed.
+    pendingDoneRef.current = false;
+    tts.stop();
     // stream phase ⇒ the user message IS stored server-side: the session is
     // materially open, so the idle/error auto-finish timer must cover it.
     if (failure.phase === 'stream') dispatch({ type: 'OPEN_SESSION' });
@@ -181,6 +268,7 @@ export default function Home() {
 
     void streamMessage(id, text, {
       retry,
+      persona: personaRef.current, // AC-16
       signal: ac.signal,
       onToken: (delta) => {
         if (unmountedRef.current) return;
@@ -202,7 +290,11 @@ export default function Home() {
         dispatch({ type: 'SET_LAST_REPLY', reply: full });
         dispatch({ type: 'OPEN_SESSION' });
         dispatch({ type: 'CLEAR_DRAFT' });
-        dispatch({ type: 'STREAM_DONE' }); // responding → idle (reply kept on screen)
+        // The typewriter is still catching up with the burst-delivered text:
+        // stay in `responding` until it finishes (see the effect below), so the
+        // device visibly "speaks" instead of dumping the reply at once.
+        pendingDoneRef.current = true;
+        tts.speak(full); // AC-13: voice starts now, text keeps typing alongside
       },
       onError: (failure) => {
         if (unmountedRef.current) return;
@@ -250,6 +342,7 @@ export default function Home() {
     if (text === '') return; // S-5 guard: never send an empty request
     const s = stateRef.current;
     if (s === 'thinking' || s === 'responding' || s === 'error') return;
+    tts.stop(); // AC-13: a new submission silences the previous reply
     setIdleHint(undefined);
     setErrorMessage(undefined);
     setStreamText('');
@@ -323,12 +416,13 @@ export default function Home() {
     diaryIdRef.current = null;
     draftRef.current = undefined;
     lastErrorRef.current = null;
+    tts.stop(); // AC-13: saving off ends the read-aloud
     setErrorMessage(undefined);
     setIdleHint(undefined);
     setTextPrefill(undefined);
     if (id) {
       finishDiary(id).catch(() => {
-        // best effort — the server's lazy finalize (plan Task 2) is the backup
+        // best effort — the server's lazy finalize is the backup
       });
     }
     if (stateRef.current === 'error') dispatch({ type: 'GIVE_UP' });
@@ -336,12 +430,24 @@ export default function Home() {
     const t = window.setTimeout(() => {
       setSavedNotice(false);
       dispatch({ type: 'CLOSE_SESSION' }); // ctx reset → idle shows daily prompt
+      // AC-15: mood classification runs async after finish — refresh the tint
+      // (may still miss a slow classification; next visit picks it up).
+      fetchMoodTint();
     }, SAVED_NOTICE_MS);
     timersRef.current.push(t);
   };
 
   const finalizeRef = useRef(finalizeSession);
   finalizeRef.current = finalizeSession;
+
+  // Task 12: leave `responding` only after the paced typewriter has shown every
+  // arrived character, so the reply visibly types out even though the relay
+  // delivers it in one burst.
+  useEffect(() => {
+    if (!pendingDoneRef.current || !typewriter.caughtUp) return;
+    pendingDoneRef.current = false;
+    dispatch({ type: 'STREAM_DONE' }); // responding → idle (reply kept on screen)
+  }, [typewriter.caughtUp]);
 
   // AC-5 idle timer: only runs while a session is open AND the device sits in
   // idle or error; any interaction (activityTick) or state change resets it.
@@ -369,6 +475,7 @@ export default function Home() {
       setIdleHint('语音不可用，用下面的文字输入吧');
       return;
     }
+    tts.stop(); // AC-13: talking over the device stops its voice
     setIdleHint(undefined);
     setInterimText('');
     dispatch({ type: 'PRESS_TALK' });
@@ -381,20 +488,20 @@ export default function Home() {
 
   const bumpActivity = () => setActivityTick((t) => t + 1);
 
-  // PROTOTYPE — variant selection via ?variant=, DEV-only; production always 'classic'.
-  const variantKey = import.meta.env.DEV ? (searchParams.get('variant') ?? 'classic') : 'classic';
-  const variantProps: DeviceVariantProps = {
+  const themeProps: DeviceThemeProps = {
     state,
     ctx,
     dailyPrompt,
     interimText: preset?.interimText ?? interimText,
-    streamText: preset?.streamText ?? streamText,
+    streamText: preset?.streamText ?? typewriter.revealed,
     errorMessage: preset?.errorMessage ?? errorMessage,
     idleHint,
     savedNotice,
     showTextInput,
     textPrefill,
     busy,
+    speaking: preset?.speaking ?? tts.speaking, // AC-13
+    moodTint, // AC-15 (orb only)
     onPressStart: handlePressStart,
     onPressEnd: handlePressEnd,
     onSubmitText: submitText,
@@ -409,62 +516,40 @@ export default function Home() {
       onPointerDown={bumpActivity}
       onKeyDown={bumpActivity}
     >
-      {variantKey === 'eink' ? (
-        <VariantEink {...variantProps} />
-      ) : variantKey === 'tape' ? (
-        <VariantTape {...variantProps} />
-      ) : variantKey === 'orb' ? (
-        <VariantOrb {...variantProps} />
+      {theme === 'tape' ? (
+        <TapeDevice {...themeProps} />
       ) : (
-      <DeviceShell
-        state={state}
-        statusLight={<StatusLight state={state} />}
-        screen={
-          <DeviceScreen
-            state={state}
-            ctx={ctx}
-            dailyPrompt={dailyPrompt}
-            interimText={preset?.interimText ?? interimText}
-            streamText={preset?.streamText ?? streamText}
-            errorMessage={preset?.errorMessage ?? errorMessage}
-            idleHint={idleHint}
-            savedNotice={savedNotice}
-            onFinish={finalizeSession}
-            onRetry={handleRetry}
-            onGiveUp={handleGiveUp}
-          />
-        }
-        talkButton={
-          <TalkButton
-            disabled={busy}
-            onPressStart={handlePressStart}
-            onPressEnd={handlePressEnd}
-          />
-        }
-        footer={
-          showTextInput ? (
-            <TextInputFallback
-              onSubmit={submitText}
-              disabled={busy}
-              initialValue={textPrefill}
-            />
-          ) : undefined
-        }
-      />
-      )}
-      {import.meta.env.DEV && (
-        <PrototypeSwitcher
-          current={variantKey}
-          variants={[
-            ['classic', '现行·拟物床头'],
-            ['eink', '纸页·墨水屏'],
-            ['tape', '答录机·磁带机'],
-            ['orb', '光球·无屏氛围'],
-          ]}
-        />
+        <OrbDevice {...themeProps} />
       )}
       <nav className="page-nav">
         <Link to="/history">日记回顾</Link>
+        <button type="button" className="link-btn" onClick={switchTheme}>
+          换个表盘 · {THEME_LABEL[theme === 'orb' ? 'tape' : 'orb']}
+        </button>
+        {tts.supported && (
+          <button
+            type="button"
+            className="link-btn"
+            aria-label={tts.enabled ? '关闭设备声音' : '打开设备声音'}
+            title={tts.enabled ? '设备声音：开' : '设备声音：关'}
+            onClick={tts.toggle}
+          >
+            {tts.enabled ? '🔊' : '🔇'}
+          </button>
+        )}
+        <span className="persona-pills" role="group" aria-label="倾听人格">
+          {(Object.keys(PERSONA_LABEL) as Persona[]).map((p) => (
+            <button
+              key={p}
+              type="button"
+              className="persona-pill"
+              data-active={persona === p}
+              onClick={() => choosePersona(p)}
+            >
+              {PERSONA_LABEL[p]}
+            </button>
+          ))}
+        </span>
         {speech.supported && (
           <button
             type="button"
@@ -480,7 +565,7 @@ export default function Home() {
       </nav>
       {import.meta.env.DEV && (
         <aside className="debug-panel">
-          <span className="debug-title">五态调试（dev-only）</span>
+          <span className="debug-title">表盘状态预览（dev-only）</span>
           <button
             type="button"
             data-active={debugIndex === null}

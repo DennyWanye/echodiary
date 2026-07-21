@@ -1,6 +1,15 @@
 import OpenAI from 'openai';
 import { env } from '../env.js';
-import { ANONYMIZER_PROMPT, DAILY_PROMPT_PROMPT, LISTENER_PROMPT } from '../prompts.js';
+import {
+  ANONYMIZER_PROMPT,
+  DAILY_PROMPT_PROMPT,
+  MOOD_PROMPT,
+  WEEKLY_PROMPT,
+  listenerPrompt,
+  type Persona,
+} from '../prompts.js';
+
+export type { Persona } from '../prompts.js';
 
 // ---------- errors ----------
 
@@ -35,8 +44,14 @@ const NON_STREAM_TIMEOUT_MS = 20_000;
 const MOCK_TOKEN_INTERVAL_MS = 50;
 
 // Call counter logs — verification scripts assert cache hits by counting these lines.
-const callCounts: Record<string, number> = { respond: 0, anonymize: 0, dailyPrompt: 0 };
-function logCall(name: 'respond' | 'anonymize' | 'dailyPrompt'): void {
+const callCounts: Record<string, number> = {
+  respond: 0,
+  anonymize: 0,
+  dailyPrompt: 0,
+  weeklyEcho: 0,
+  classifyMood: 0,
+};
+function logCall(name: 'respond' | 'anonymize' | 'dailyPrompt' | 'weeklyEcho' | 'classifyMood'): void {
   callCounts[name] = (callCounts[name] ?? 0) + 1;
   console.log(`[llm] ${name} call #${callCounts[name]} (mock=${env.LLM_MOCK || 'off'})`);
 }
@@ -185,12 +200,12 @@ function thinkingDisableParams(): Record<string, unknown> {
   return /qwen/i.test(env.LLM_MODEL) ? { enable_thinking: false } : {};
 }
 
-async function* realRespondSource(history: ChatMessage[]): AsyncGenerator<string> {
+async function* realRespondSource(history: ChatMessage[], persona: Persona): AsyncGenerator<string> {
   const stream = await client().chat.completions.create({
     model: env.LLM_MODEL,
     temperature: 0.7,
     stream: true,
-    messages: [{ role: 'system' as const, content: LISTENER_PROMPT }, ...history],
+    messages: [{ role: 'system' as const, content: listenerPrompt(persona) }, ...history],
     ...thinkingDisableParams(),
   } as Parameters<ReturnType<typeof client>['chat']['completions']['create']>[0] & { stream: true });
   const filter = createThinkFilter();
@@ -210,9 +225,11 @@ async function* realRespondSource(history: ChatMessage[]): AsyncGenerator<string
   }
 }
 
-export function respond(history: ChatMessage[]): AsyncIterable<string> {
+/** AC-16: persona selects the listener system prompt; default 'friend' = original behavior. */
+export function respond(history: ChatMessage[], persona: Persona = 'friend'): AsyncIterable<string> {
   logCall('respond');
-  const source = env.LLM_MOCK ? mockRespondSource() : realRespondSource(history);
+  // Mock stub intentionally ignores persona — fixed reply keeps existing assertions green.
+  const source = env.LLM_MOCK ? mockRespondSource() : realRespondSource(history, persona);
   return withFirstTokenTimeout(source, FIRST_TOKEN_TIMEOUT_MS);
 }
 
@@ -320,4 +337,83 @@ export async function dailyPrompt(): Promise<string> {
   const line = raw.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
   if (!line) throw new LlmFormatError('empty daily prompt');
   return line;
+}
+
+// ---------- weekly echo letter (v2 AC-14, non-stream, 20s timeout + stripThink) ----------
+
+const MOCK_WEEKLY_LETTER = `亲爱的你
+
+这一周我一直在这儿听着。你说过开了一整天会、外卖还送错的那个傍晚，也说过终于把拖了两周的方案搞定、被当众夸奖的那个下午。累的时候你想直接躺平，开心的时候你的声音都在发亮——这些我都记得。
+
+一周里有疲惫也有小小的胜利，它们都被你亲口说出来了，这本身就挺了不起的。下周想说什么，随时开口，我都在。
+
+你的回声`;
+
+/**
+ * Generate the weekly echo letter from a digest of the past week's finished diaries.
+ * Digest format is built by the route: 【日记N｜日期】 sections of user utterances.
+ */
+export async function weeklyEcho(digest: string): Promise<string> {
+  logCall('weeklyEcho');
+  if (env.LLM_MOCK) return MOCK_WEEKLY_LETTER;
+  const letter = (await nonStreamCompletion(WEEKLY_PROMPT, [digest])).trim();
+  if (!letter) throw new LlmFormatError('empty weekly echo letter');
+  return letter;
+}
+
+// ---------- mood classification (v2 AC-15, JSON output, same parse strategy as anonymize) ----------
+
+export const MOOD_COLORS = ['joy', 'warm', 'calm', 'tired', 'blue', 'anger', 'misc'] as const;
+export type MoodColor = (typeof MOOD_COLORS)[number];
+
+export interface MoodResult {
+  color: MoodColor;
+  label: string;
+}
+
+const MOCK_MOOD: MoodResult = { color: 'calm', label: '平静' };
+
+function parseMoodJson(raw: string): MoodResult {
+  // Same pipeline as parseCardJson: strip fences → first balanced {...} → JSON.parse.
+  const stripped = raw.replace(/```(?:json)?/gi, '').trim();
+  const candidate = extractBalancedJsonObject(stripped);
+  if (!candidate) throw new LlmFormatError('no JSON object found in mood output');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    throw new LlmFormatError('JSON.parse failed on mood output');
+  }
+  const obj = parsed as { color?: unknown; label?: unknown };
+  if (typeof obj.color !== 'string' || typeof obj.label !== 'string') {
+    throw new LlmFormatError('mood JSON missing string color/label');
+  }
+  const color = obj.color.trim().toLowerCase() as MoodColor;
+  if (!MOOD_COLORS.includes(color)) throw new LlmFormatError(`invalid mood color "${obj.color}"`);
+  const label = obj.label.trim();
+  if (!label) throw new LlmFormatError('empty mood label');
+  // Hard cap ≤4 chars: truncate rather than fail — the label is display-only.
+  return { color, label: Array.from(label).slice(0, 4).join('') };
+}
+
+/**
+ * Classify one diary's mood from its concatenated user messages.
+ * One retry on format failure, then throws — the caller (fire-and-forget wrapper in
+ * services/mood.ts) swallows all errors so finish/lazy-finish never block on this.
+ */
+export async function classifyMoodText(userText: string): Promise<MoodResult> {
+  logCall('classifyMood');
+  if (env.LLM_MOCK) return { ...MOCK_MOOD };
+
+  const raw = await nonStreamCompletion(MOOD_PROMPT, [userText]);
+  try {
+    return parseMoodJson(raw);
+  } catch (err) {
+    if (!(err instanceof LlmFormatError)) throw err;
+    const retryRaw = await nonStreamCompletion(MOOD_PROMPT, [
+      userText,
+      '只输出 JSON 对象 {"color":"...","label":"..."}，不要任何其他内容。',
+    ]);
+    return parseMoodJson(retryRaw);
+  }
 }

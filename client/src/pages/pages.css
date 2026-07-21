@@ -23,6 +23,36 @@
   margin: 24px 0;
 }
 
+/* AC-16: 老友/损友/树洞 persona pills in the home nav */
+.persona-pills {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 999px;
+  background: rgba(29, 30, 38, 0.6);
+}
+
+.persona-pill {
+  padding: 3px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.persona-pill:hover {
+  color: var(--screen-text);
+}
+
+.persona-pill[data-active='true'] {
+  background: rgba(127, 156, 245, 0.22);
+  color: var(--screen-text);
+}
+
 /* ------------------------------- History --------------------------------- */
 
 .page-history {
@@ -48,6 +78,29 @@
   color: var(--screen-text);
 }
 
+.page-history-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* AC-14: 本周回声 entry button */
+.weekly-echo-btn {
+  padding: 5px 14px;
+  border: 1px solid #7a6a4f;
+  border-radius: 999px;
+  background: rgba(122, 106, 79, 0.14);
+  color: #e8d9b8;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.weekly-echo-btn:hover {
+  background: rgba(122, 106, 79, 0.28);
+  border-color: #a08a63;
+}
+
 .history-list {
   list-style: none;
   margin: 0;
@@ -58,10 +111,29 @@
 }
 
 .history-item {
+  position: relative; /* anchors the AC-15 mood bar */
   border: 1px solid var(--panel-edge);
   border-radius: 14px;
   background: var(--panel);
   overflow: hidden;
+}
+
+/* AC-15: 3px mood color bar on the left edge of a diary entry */
+.history-mood-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  pointer-events: none;
+}
+
+/* AC-15: small mood label chip beside the date */
+.history-mood-chip {
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
 }
 
 .history-item[data-selected='true'] {
@@ -314,6 +386,54 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* --------------------------- WeeklyEchoModal (AC-14) ---------------------- */
+
+.weekly-modal {
+  width: min(520px, 94vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+/* letter paper: warm + serif, a deliberate break from the dark app chrome */
+.weekly-letter {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px 24px 22px;
+  border-radius: 6px;
+  border: 1px solid #dcd4c3;
+  background:
+    radial-gradient(circle at 50% 0%, #fbf8f1 0%, #f3ecdd 80%),
+    #f3ecdd;
+  box-shadow: inset 0 1px 0 #fff, 0 10px 30px rgba(0, 0, 0, 0.35);
+  color: #3c3833;
+  font-family: 'Songti SC', 'Noto Serif SC', 'STSong', serif;
+}
+
+.weekly-letter-meta {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: #8a8271;
+  border-bottom: 1px solid #e3dccb;
+  padding-bottom: 10px;
+}
+
+.weekly-letter-body {
+  margin: 0;
+  font-size: 16px;
+  line-height: 2.1;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.weekly-letter-sign {
+  margin: 0;
+  text-align: right;
+  font-size: 13px;
+  color: #8a8271;
 }
 
 .share-link-row {

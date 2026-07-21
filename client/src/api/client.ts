@@ -47,6 +47,9 @@ export interface DiarySummary {
   createdAt: string;
   status: DiaryStatus;
   summary: string;
+  /** AC-15 mood spectrum (camelCase per v2 contract); absent/null = not classified yet. */
+  moodColor?: string | null;
+  moodLabel?: string | null;
 }
 
 export interface DiaryMessage {
@@ -123,6 +126,58 @@ export async function getDailyPrompt(): Promise<string> {
   return data.prompt;
 }
 
+/* ------------------------------ v2 endpoints ----------------------------- */
+
+/** AC-14 weekly echo letter. */
+export interface WeeklyEcho {
+  content: string;
+  weekStart: string;
+  diaryCount: number;
+}
+
+/**
+ * Fetch this week's cached letter (AC-14).
+ * Throws ApiError(404) when no letter has been generated this week.
+ */
+export async function getWeeklyEcho(): Promise<WeeklyEcho> {
+  const data = await request<{ letter: WeeklyEcho }>('/api/weekly-echo');
+  return data.letter;
+}
+
+/**
+ * Generate (or regenerate) this week's letter (AC-14).
+ * Throws ApiError(409) when the past 7 days hold no finished diaries.
+ */
+export async function generateWeeklyEcho(): Promise<WeeklyEcho> {
+  const data = await request<{ letter: WeeklyEcho }>('/api/weekly-echo', {
+    method: 'POST',
+  });
+  return data.letter;
+}
+
+/** AC-15 today's mood. */
+export interface MoodToday {
+  color: string;
+  label: string;
+}
+
+/**
+ * Today's mood color/label for the orb idle tint (AC-15).
+ * Throws ApiError(404) when no mood exists for today yet.
+ */
+export async function getMoodToday(): Promise<MoodToday> {
+  return request<MoodToday>('/api/mood-today');
+}
+
+/** AC-16 listening personas. */
+export type Persona = 'friend' | 'roast' | 'quiet';
+
+export const PERSONA_LABEL: Record<Persona, string> = {
+  friend: '老友',
+  roast: '损友',
+  quiet: '树洞',
+};
+
 /* ------------------------- SSE streaming (chat) -------------------------- */
 
 /**
@@ -144,6 +199,8 @@ export interface StreamFailure {
 export interface StreamMessageOptions {
   /** true → POST /api/diaries/:id/retry (no user message appended). */
   retry?: boolean;
+  /** AC-16 listening persona, forwarded on both /messages and /retry bodies. */
+  persona?: Persona;
   signal?: AbortSignal;
   onToken: (delta: string) => void;
   onDone: (full: string) => void;
@@ -159,7 +216,7 @@ export async function streamMessage(
   content: string | undefined,
   options: StreamMessageOptions,
 ): Promise<void> {
-  const { retry = false, signal, onToken, onDone, onError } = options;
+  const { retry = false, persona, signal, onToken, onDone, onError } = options;
   const url = retry
     ? `/api/diaries/${encodeURIComponent(diaryId)}/retry`
     : `/api/diaries/${encodeURIComponent(diaryId)}/messages`;
@@ -169,7 +226,8 @@ export async function streamMessage(
     res = await fetch(url, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: retry ? '{}' : JSON.stringify({ content }),
+      // AC-16: persona rides along on both first-send and retry bodies.
+      body: retry ? JSON.stringify({ persona }) : JSON.stringify({ content, persona }),
       signal,
     });
   } catch (err) {

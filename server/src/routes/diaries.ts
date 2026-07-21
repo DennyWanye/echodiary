@@ -1,8 +1,25 @@
 import { Router, type Response } from 'express';
 import * as store from '../services/store.js';
-import { LlmTimeoutError, respond, type ChatMessage } from '../services/llm.js';
+import { LlmTimeoutError, respond, type ChatMessage, type Persona } from '../services/llm.js';
+import { classifyMoodFireAndForget } from '../services/mood.js';
 
 export const diariesRouter = Router();
+
+// ---------- persona (v2 AC-16) ----------
+
+const PERSONAS: readonly Persona[] = ['friend', 'roast', 'quiet'];
+
+/**
+ * Optional `persona` body field; absent/undefined → 'friend' (pre-v2 behavior, so old
+ * request bodies keep working). Returns null for unknown values (route answers 400).
+ */
+function parsePersona(body: unknown): Persona | null {
+  const raw = (body as { persona?: unknown } | undefined)?.persona;
+  if (raw === undefined || raw === null) return 'friend';
+  return typeof raw === 'string' && (PERSONAS as readonly string[]).includes(raw)
+    ? (raw as Persona)
+    : null;
+}
 
 // ---------- SSE helpers (frame contract shared with the client agent — do not change) ----------
 // event: token\ndata: {"t":"<delta>"}\n\n
@@ -30,11 +47,12 @@ async function streamReply(
   diaryId: string,
   history: ChatMessage[],
   persist: 'append' | 'replace',
+  persona: Persona,
 ): Promise<void> {
   startSse(res);
   let full = '';
   try {
-    for await (const token of respond(history)) {
+    for await (const token of respond(history, persona)) {
       full += token;
       sseSend(res, 'token', { t: token });
     }
@@ -66,6 +84,9 @@ diariesRouter.get('/diaries', (_req, res) => {
     createdAt: d.created_at,
     status: d.status,
     summary: d.summary,
+    // v2 AC-15: null until async classification lands (or if it failed)
+    moodColor: d.mood_color,
+    moodLabel: d.mood_label,
   }));
   res.json({ diaries });
 });
@@ -97,6 +118,11 @@ diariesRouter.post('/diaries/:id/messages', async (req, res) => {
     res.status(400).json({ error: 'invalid_content' });
     return;
   }
+  const persona = parsePersona(body);
+  if (!persona) {
+    res.status(400).json({ error: 'invalid_persona' });
+    return;
+  }
 
   // Continue-writing semantics: a finished diary is reopened; the idle-cleanup will
   // close it again later.
@@ -113,13 +139,18 @@ diariesRouter.post('/diaries/:id/messages', async (req, res) => {
   const history: ChatMessage[] = store
     .getMessages(diary.id)
     .map((m) => ({ role: m.role, content: m.content }));
-  await streamReply(res, diary.id, history, 'append');
+  await streamReply(res, diary.id, history, 'append', persona);
 });
 
 diariesRouter.post('/diaries/:id/retry', async (req, res) => {
   const diary = store.getDiary(req.params.id);
   if (!diary) {
     res.status(404).json({ error: 'not_found' });
+    return;
+  }
+  const persona = parsePersona(req.body);
+  if (!persona) {
+    res.status(400).json({ error: 'invalid_persona' });
     return;
   }
   const messages = store.getMessages(diary.id);
@@ -132,7 +163,7 @@ diariesRouter.post('/diaries/:id/retry', async (req, res) => {
   const lastMessage = messages[messages.length - 1];
   const base = lastMessage && lastMessage.role === 'assistant' ? messages.slice(0, -1) : messages;
   const history: ChatMessage[] = base.map((m) => ({ role: m.role, content: m.content }));
-  await streamReply(res, diary.id, history, 'replace');
+  await streamReply(res, diary.id, history, 'replace', persona);
 });
 
 diariesRouter.post('/diaries/:id/finish', (req, res) => {
@@ -143,4 +174,6 @@ diariesRouter.post('/diaries/:id/finish', (req, res) => {
   }
   store.finishDiary(diary.id); // idempotent: already-finished → still 200
   res.json({ ok: true });
+  // v2 AC-15: mood classification is fire-and-forget — never blocks or fails the finish.
+  classifyMoodFireAndForget(diary.id);
 });

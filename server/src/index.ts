@@ -6,6 +6,11 @@ import { diariesRouter } from './routes/diaries.js';
 import { cardsRouter } from './routes/cards.js';
 import { shareRouter } from './routes/share.js';
 import { miscRouter } from './routes/misc.js';
+import * as store from './services/store.js';
+import { classifyMoodFireAndForget } from './services/mood.js';
+
+// v2 AC-15: diaries finished by the lazy idle-cleanup also get mood classification.
+store.setLazyFinishListener(classifyMoodFireAndForget);
 
 const app = express();
 app.use(express.json());

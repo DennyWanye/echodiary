@@ -1,0 +1,539 @@
+/* ============================================================
+ * Production device themes (AC-12): 光球 OrbDevice (.th-orb-) and
+ * 答录机 TapeDevice (.th-tape-), refined from the prototype variants
+ * (verdict: plans/voice-diary/prototype-verdict.md).
+ *
+ * v2 additions:
+ * - [data-speaking='true'] motion for the TTS "在说话" phase (AC-13):
+ *   orb = fast scale+brightness ripple distinct from the idle breathe;
+ *   tape = reels spinning + LED handled in-component.
+ * - Orb idle mood tint (AC-15): Home passes today's mood color as an
+ *   inline `--orb` override, only when idle with no open session.
+ * ============================================================ */
+
+@keyframes th-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ============================ 光球 · orb ============================ */
+
+.th-orb-root {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  padding: 40px 16px 16px;
+  background: radial-gradient(circle at 50% 30%, #101321 0%, #05060c 70%);
+  font-family: var(--font-sans);
+}
+
+.th-orb-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.th-orb {
+  --orb: #f2e3c8;
+  position: relative;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.85) 0%, transparent 26%),
+    radial-gradient(circle at 50% 55%, var(--orb) 0%, transparent 75%),
+    radial-gradient(circle, rgba(255, 255, 255, 0.12), transparent 60%);
+  box-shadow:
+    0 0 60px 6px color-mix(in srgb, var(--orb) 45%, transparent),
+    0 0 160px 30px color-mix(in srgb, var(--orb) 18%, transparent),
+    inset 0 0 46px color-mix(in srgb, var(--orb) 55%, transparent);
+  animation: th-orb-breathe 4s ease-in-out infinite;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: box-shadow 0.8s ease, transform 0.2s ease;
+}
+
+.th-orb:active {
+  transform: scale(0.97);
+}
+
+.th-orb:disabled {
+  cursor: not-allowed;
+  filter: saturate(0.5) brightness(0.8);
+}
+
+.th-orb-root[data-state='listening'] .th-orb {
+  --orb: #3ad6b6;
+  animation: th-orb-breathe 1.6s ease-in-out infinite;
+}
+
+.th-orb-root[data-state='thinking'] .th-orb {
+  --orb: #ffb454;
+  animation: th-orb-swirl 1.4s ease-in-out infinite;
+}
+
+.th-orb-root[data-state='responding'] .th-orb {
+  --orb: #6ea8ff;
+  animation: th-orb-breathe 2.2s ease-in-out infinite;
+}
+
+.th-orb-root[data-state='error'] .th-orb {
+  --orb: #ff5f56;
+  animation: th-orb-blink 1.6s ease-in-out infinite;
+}
+
+/* AC-13: TTS speaking — quick shimmer, clearly distinct from the 4s breathe.
+ * Equal specificity with the per-state rules above; wins by source order. */
+.th-orb-root[data-speaking='true'] .th-orb {
+  animation: th-orb-speak 0.85s ease-in-out infinite;
+}
+
+@keyframes th-orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.985);
+    filter: brightness(0.92);
+  }
+  50% {
+    transform: scale(1.015);
+    filter: brightness(1.1);
+  }
+}
+
+@keyframes th-orb-swirl {
+  0%,
+  100% {
+    transform: scale(0.98) rotate(-2deg);
+    filter: brightness(0.95);
+  }
+  50% {
+    transform: scale(1.03) rotate(2deg);
+    filter: brightness(1.18);
+  }
+}
+
+@keyframes th-orb-blink {
+  0%,
+  55% {
+    filter: brightness(1.05);
+  }
+  70%,
+  100% {
+    filter: brightness(0.55);
+  }
+}
+
+@keyframes th-orb-speak {
+  0%,
+  100% {
+    transform: scale(0.99);
+    filter: brightness(0.95);
+  }
+  35% {
+    transform: scale(1.03);
+    filter: brightness(1.28);
+  }
+  65% {
+    transform: scale(1.01);
+    filter: brightness(1.08);
+  }
+}
+
+/* listening ripples */
+.th-orb-ripple,
+.th-orb-ripple2 {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(58, 214, 182, 0.5);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.th-orb-root[data-state='listening'] .th-orb-ripple {
+  animation: th-ripple 1.8s ease-out infinite;
+}
+
+.th-orb-root[data-state='listening'] .th-orb-ripple2 {
+  animation: th-ripple 1.8s ease-out 0.9s infinite;
+}
+
+@keyframes th-ripple {
+  0% {
+    opacity: 0.7;
+    width: 190px;
+    height: 190px;
+  }
+  100% {
+    opacity: 0;
+    width: 330px;
+    height: 330px;
+  }
+}
+
+.th-orb-word {
+  font-size: 12px;
+  letter-spacing: 0.5em;
+  color: #6f7488;
+  text-transform: uppercase;
+}
+
+.th-orb-text {
+  width: min(520px, 92vw);
+  min-height: 120px;
+  max-height: 260px;
+  overflow-y: auto;
+  text-align: center;
+  font-size: 17px;
+  line-height: 2;
+  color: #d9dbe6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.th-orb-text .dim {
+  color: #6f7488;
+  font-size: 14px;
+}
+
+.th-orb-hint {
+  font-size: 13px;
+  color: #8d93ab;
+}
+
+.th-orb-actions {
+  display: flex;
+  gap: 14px;
+}
+
+.th-orb-btn {
+  padding: 6px 20px;
+  border-radius: 999px;
+  border: 1px solid #2c3044;
+  background: rgba(20, 23, 36, 0.7);
+  color: #a8adc4;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.th-orb-btn:hover {
+  border-color: #6ea8ff;
+  color: #e6e8f2;
+}
+
+.th-orb-input {
+  width: min(520px, 92vw);
+}
+
+.th-orb-input .text-fallback-input {
+  border-radius: 16px;
+  border-color: #2c3044;
+  background: rgba(20, 23, 36, 0.7);
+  color: #d9dbe6;
+}
+
+.th-orb-input .text-fallback-send {
+  border-radius: 999px;
+  border-color: #2c3044;
+  background: rgba(40, 46, 70, 0.8);
+  color: #d9dbe6;
+}
+
+/* ============================ 答录机 · tape ============================ */
+
+.th-tape-root {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 40px 16px 16px;
+  background: radial-gradient(circle at 50% 20%, #2b2119 0%, #16110c 70%);
+  font-family: var(--font-sans);
+}
+
+.th-tape-deck {
+  width: min(460px, 94vw);
+  border-radius: 18px;
+  padding: 20px 20px 22px;
+  background: linear-gradient(180deg, #3a2e22, #241b12);
+  border: 1px solid #4d3d2c;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 220, 170, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.th-tape-brand {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  color: #a8917a;
+}
+
+.th-tape-led {
+  font-family: 'Menlo', monospace;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: #ff9d45;
+  text-shadow: 0 0 8px rgba(255, 157, 69, 0.7);
+}
+
+.th-tape-root[data-state='error'] .th-tape-led {
+  color: #ff5f56;
+  text-shadow: 0 0 8px rgba(255, 95, 86, 0.7);
+}
+
+/* AC-13: speaking LED reads PLAY ▶ (component swaps the word) in green. */
+.th-tape-root[data-speaking='true'] .th-tape-led {
+  color: #8ef0a2;
+  text-shadow: 0 0 8px rgba(142, 240, 162, 0.7);
+}
+
+.th-tape-window {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1c150e, #120d08);
+  border: 1px solid #4d3d2c;
+  box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.7);
+}
+
+.th-tape-reel {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 3px solid #5d4a35;
+  background:
+    radial-gradient(circle, #241b12 24%, transparent 25%),
+    conic-gradient(#6d573e 0 12deg, #38291a 12deg 60deg, #6d573e 60deg 72deg, #38291a 72deg 120deg,
+      #6d573e 120deg 132deg, #38291a 132deg 180deg, #6d573e 180deg 192deg, #38291a 192deg 240deg,
+      #6d573e 240deg 252deg, #38291a 252deg 300deg, #6d573e 300deg 312deg, #38291a 312deg 360deg);
+}
+
+.th-tape-root[data-state='responding'] .th-tape-reel {
+  animation: th-spin 1.2s linear infinite;
+}
+
+.th-tape-root[data-state='listening'] .th-tape-reel {
+  animation: th-spin 3.5s linear infinite;
+}
+
+.th-tape-root[data-state='thinking'] .th-tape-reel {
+  animation: th-spin 8s linear infinite;
+}
+
+/* AC-13: reels keep turning while the deck reads the reply aloud. */
+.th-tape-root[data-speaking='true'] .th-tape-reel {
+  animation: th-spin 1.2s linear infinite;
+}
+
+.th-tape-vu {
+  flex: 1;
+  height: 74px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #f3e7c8, #e2d0a8);
+  border: 2px solid #5d4a35;
+  position: relative;
+  overflow: hidden;
+}
+
+.th-tape-vu::before {
+  content: '';
+  position: absolute;
+  inset: 8px 8px 22px;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  border: 1.5px solid rgba(93, 74, 53, 0.4);
+  border-bottom: none;
+}
+
+.th-tape-needle {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  width: 2px;
+  height: 46px;
+  background: #8c2f22;
+  transform-origin: bottom center;
+  transform: rotate(-38deg);
+  transition: transform 0.4s ease;
+}
+
+.th-tape-root[data-state='listening'] .th-tape-needle {
+  animation: th-vu 0.7s ease-in-out infinite alternate;
+}
+
+.th-tape-root[data-state='responding'] .th-tape-needle,
+.th-tape-root[data-speaking='true'] .th-tape-needle {
+  animation: th-vu 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes th-vu {
+  from {
+    transform: rotate(-34deg);
+  }
+  to {
+    transform: rotate(30deg);
+  }
+}
+
+.th-tape-lcd {
+  min-height: 96px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #0d1a10;
+  border: 2px solid #4d3d2c;
+  box-shadow: inset 0 3px 12px rgba(0, 0, 0, 0.8);
+  font-family: 'Menlo', 'PingFang SC', monospace;
+  font-size: 14px;
+  line-height: 1.9;
+  color: #8ef0a2;
+  text-shadow: 0 0 6px rgba(142, 240, 162, 0.45);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.th-tape-lcd .dim {
+  color: #4f8f5f;
+  text-shadow: none;
+  font-size: 12px;
+}
+
+.th-tape-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.th-tape-rec {
+  width: 86px;
+  height: 58px;
+  border-radius: 10px;
+  border: 1px solid #6d1f16;
+  background: linear-gradient(180deg, #b03a2b, #7e2418);
+  color: #ffd9cf;
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #4c130c, inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.th-tape-rec:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #4c130c;
+}
+
+.th-tape-rec:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.th-tape-key {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid #4d3d2c;
+  background: linear-gradient(180deg, #4a3a29, #32261a);
+  color: #d8c3a5;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #1c140d;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.th-tape-key:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #1c140d;
+}
+
+.th-tape-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: #a8917a;
+}
+
+.th-tape-input {
+  width: min(460px, 94vw);
+}
+
+.th-tape-input .text-fallback-input {
+  border: 2px solid #4d3d2c;
+  border-radius: 8px;
+  background: #f3e7c8;
+  color: #33281c;
+}
+
+.th-tape-input .text-fallback-send {
+  border-radius: 8px;
+  border-color: #4d3d2c;
+  background: #4a3a29;
+  color: #d8c3a5;
+}
+
+/* ---------------- text input fallback (shared, was device.css) ----------- */
+
+.text-fallback {
+  display: flex;
+  gap: 10px;
+}
+
+.text-fallback-input {
+  flex: 1;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  background: #15161c;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.text-fallback-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.text-fallback-send {
+  align-self: flex-end;
+  padding: 9px 18px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  background: #22232c;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.text-fallback-send:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--screen-text);
+}
+
+.text-fallback-send:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

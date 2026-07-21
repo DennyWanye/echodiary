@@ -13,6 +13,16 @@ export interface Diary {
   id: string;
   status: DiaryStatus;
   created_at: string;
+  // v2 AC-15 mood spectrum — null until async classification lands (or if it failed).
+  mood_color: string | null;
+  mood_label: string | null;
+}
+
+export interface WeeklyEcho {
+  week_start: string; // Monday of the week, local YYYY-MM-DD
+  content: string;
+  diary_count: number;
+  created_at: string;
 }
 
 export interface Message {
@@ -38,6 +48,8 @@ export interface DiaryListItem {
   status: DiaryStatus;
   created_at: string;
   summary: string;
+  mood_color: string | null;
+  mood_label: string | null;
 }
 
 // ---------- db bootstrap ----------
@@ -77,7 +89,22 @@ CREATE TABLE IF NOT EXISTS daily_prompts (
   date TEXT PRIMARY KEY,
   content TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS weekly_echoes (
+  week_start TEXT PRIMARY KEY,
+  content TEXT NOT NULL,
+  diary_count INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
 `);
+
+// v2 AC-15 startup migration: add mood columns to pre-v2 databases; ignore "already exists".
+for (const column of ['mood_color', 'mood_label']) {
+  try {
+    db.exec(`ALTER TABLE diaries ADD COLUMN ${column} TEXT`);
+  } catch {
+    // duplicate column name — already migrated
+  }
+}
 
 // created_at is an ISO string with millisecond precision; reads always ORDER BY created_at, rowid
 // so same-millisecond user/assistant pairs keep insertion order.
@@ -88,7 +115,13 @@ const OPEN_DIARY_IDLE_MS = 3 * 60 * 1000;
 // ---------- diaries ----------
 
 export function createDiary(createdAt: string = now()): Diary {
-  const diary: Diary = { id: nanoid(), status: 'open', created_at: createdAt };
+  const diary: Diary = {
+    id: nanoid(),
+    status: 'open',
+    created_at: createdAt,
+    mood_color: null,
+    mood_label: null,
+  };
   db.prepare('INSERT INTO diaries (id, status, created_at) VALUES (?, ?, ?)').run(
     diary.id,
     diary.status,
@@ -108,6 +141,16 @@ export function finishDiary(id: string): void {
 
 export function reopenDiary(id: string): void {
   db.prepare("UPDATE diaries SET status = 'open' WHERE id = ?").run(id);
+}
+
+/**
+ * v2 AC-15: diaries finished by the lazy cleanup (not via POST /finish) must also get
+ * mood classification. store.ts cannot import the LLM layer (layering), so the finish
+ * side effect is injected at startup (index.ts) as a fire-and-forget listener.
+ */
+let lazyFinishListener: ((diaryId: string) => void) | null = null;
+export function setLazyFinishListener(listener: (diaryId: string) => void): void {
+  lazyFinishListener = listener;
 }
 
 /**
@@ -132,13 +175,18 @@ function cleanupStaleOpenDiaries(): void {
 
   const finish = db.prepare("UPDATE diaries SET status = 'finished' WHERE id = ?");
   const remove = db.prepare('DELETE FROM diaries WHERE id = ?');
+  const finishedIds: string[] = [];
   const tx = db.transaction(() => {
     for (const row of stale) {
-      if (row.message_count > 0) finish.run(row.id);
-      else remove.run(row.id);
+      if (row.message_count > 0) {
+        finish.run(row.id);
+        finishedIds.push(row.id);
+      } else remove.run(row.id);
     }
   });
   tx();
+  // Fire the side effect outside the transaction; listener is fire-and-forget by contract.
+  if (lazyFinishListener) for (const id of finishedIds) lazyFinishListener(id);
 }
 
 export function listDiaries(): DiaryListItem[] {
@@ -152,8 +200,73 @@ export function listDiaries(): DiaryListItem[] {
   return diaries.map((d) => {
     const first = firstUserStmt.get(d.id) as { content: string } | undefined;
     const summary = first ? Array.from(first.content).slice(0, 40).join('') : '';
-    return { id: d.id, status: d.status, created_at: d.created_at, summary };
+    return {
+      id: d.id,
+      status: d.status,
+      created_at: d.created_at,
+      summary,
+      mood_color: d.mood_color ?? null,
+      mood_label: d.mood_label ?? null,
+    };
   });
+}
+
+// ---------- v2 AC-15: mood spectrum ----------
+
+export function setDiaryMood(id: string, color: string, label: string): void {
+  db.prepare('UPDATE diaries SET mood_color = ?, mood_label = ? WHERE id = ?').run(
+    color,
+    label,
+    id,
+  );
+}
+
+/** Latest diary created at/after `sinceIso` that has a mood — powers GET /api/mood-today. */
+export function getLatestMoodSince(
+  sinceIso: string,
+): { mood_color: string; mood_label: string } | undefined {
+  return db
+    .prepare(
+      `SELECT mood_color, mood_label FROM diaries
+       WHERE created_at >= ? AND mood_color IS NOT NULL AND mood_label IS NOT NULL
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(sinceIso) as { mood_color: string; mood_label: string } | undefined;
+}
+
+// ---------- v2 AC-14: weekly echoes ----------
+
+/**
+ * Finished diaries created at/after `sinceIso`, oldest first (letter reads chronologically).
+ * Runs the lazy cleanup first so idle-leaked sessions count as finished here too.
+ */
+export function listFinishedDiariesSince(sinceIso: string): Diary[] {
+  cleanupStaleOpenDiaries();
+  return db
+    .prepare(
+      `SELECT * FROM diaries WHERE status = 'finished' AND created_at >= ?
+       ORDER BY created_at, rowid`,
+    )
+    .all(sinceIso) as Diary[];
+}
+
+export function getWeeklyEcho(weekStart: string): WeeklyEcho | undefined {
+  return db.prepare('SELECT * FROM weekly_echoes WHERE week_start = ?').get(weekStart) as
+    | WeeklyEcho
+    | undefined;
+}
+
+/** UPSERT on week_start: regenerating the same week overwrites the single row. */
+export function upsertWeeklyEcho(weekStart: string, content: string, diaryCount: number): WeeklyEcho {
+  db.prepare(
+    `INSERT INTO weekly_echoes (week_start, content, diary_count, created_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(week_start) DO UPDATE SET
+       content = excluded.content,
+       diary_count = excluded.diary_count,
+       created_at = excluded.created_at`,
+  ).run(weekStart, content, diaryCount, now());
+  return getWeeklyEcho(weekStart) as WeeklyEcho;
 }
 
 // ---------- messages ----------
