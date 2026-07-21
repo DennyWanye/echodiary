@@ -216,6 +216,9 @@
 
 .device-screen {
   min-height: 190px;
+  /* cap the physical screen: very long transcripts scroll inside
+     .screen-primary instead of stretching the device body (TC-16) */
+  max-height: 400px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -263,6 +266,10 @@
   line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
+  /* min-height:0 lets this flex child actually shrink so overflow kicks in */
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .screen-guide {

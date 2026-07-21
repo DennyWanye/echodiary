@@ -1,0 +1,65 @@
+# 测试执行结果账本（对照 testcases.md，只回写结果不改判据）
+
+> 环境：Chrome 内嵌浏览器（MCP 真人点击）+ LLM_MOCK=1 后端（A 组）；真模型层（C 组）前置条件见下方阻塞记录。
+
+## A 组 · 确定性 UI（执行中回写）
+
+| ID | 状态 | 执行时间 | 证据摘要 |
+|----|------|----------|----------|
+| TC-01 | ✅ PASS | 2026-07-21 17:44-17:47 | dev 面板六预设逐一实测（getComputedStyle 取值）：idle·新会话=暖白 rgb(242,227,200) light-breathe 3.2s+屏显"今日引子/今天有没有哪个瞬间…"；idle·会话中=暖白呼吸+屏显最后回应+"按住按钮继续说/存好了"；listening=青绿 rgb(58,214,182) light-pulse 1.6s+"在听你说"+interim 回显；thinking=琥珀 rgb(255,180,84) light-breathe 0.9s（快呼吸）+完整转写+"…在听"；responding=蓝渐变 linear-gradient(rgb(79,125,217)→rgb(156,200,255)) light-flow 1.8s+打字机中段文本；error=红 rgb(255,95,86) light-blink 1.6s（慢闪）+"AI 暂时没有回应，可以重试一下。"+重试/放弃按钮。机身/状态灯/小屏/按钮四要素截图确认齐备 |
+| TC-02 | ✅ PASS | 2026-07-21 17:50-17:52 | 点"改用文字输入"后 textarea（placeholder"写下想说的话……"）+发送按钮出现；提交"不过晚上到家撸了猫，心情好多了。"后 MutationObserver 捕获 thinking 态屏显完整输入回显"不过晚上到家撸了猫，心情好多了。⏎…在听"（t=8096ms 记录）；流结束回应全文上屏（mock 固定回复 56 字完整显示） |
+| TC-03a | ✅ PASS | 2026-07-21 18:00-18:03 | ①无麦路径（浏览器面板硬阻断麦克风）：按住说话→短暂"在听你说"→自动回 idle+toast"语音不可用，用下面的文字输入吧"+TextInputFallback 自动展开（发送/收起文字输入出现）；fetch 拦截记录 /api/ 请求数=0。②no-speech 路径（环境无法物理产生 no-speech——权限被面板硬阻断只会走 not-allowed 致命路径，故页面级注入 SpeechRecognition 桩触发 onerror\{no-speech\}+onend 空转写，产品代码路径真实执行）：→回 idle 屏显今日引子+toast"没听清，再试一次或用文字输入"，fetch 记录=0（不发任何请求） |
+| TC-03b | DEFERRED-USER | | 需真实麦克风，由用户在演示环境执行（验收底线由 TC-02/03a 承载） |
+| TC-04 | ✅ PASS | 2026-07-21 17:50-17:52 | MutationObserver 时间线：t=8096 thinking（转写回显+…在听；琥珀灯在 preset 及轮 1 采样 rgb(252,189,107) 证实，mock 首 token ~55ms 故 live 下琥珀极短暂）→t=8151 首 token 后 light-flow（蓝渐变）+打字机"听起"→8206"听起来今天真"→…逐字增长→t=9661 done 回 light-breathe idle，回应全文保留+"按住按钮继续说/存好了"引导出现 |
+| TC-05 | ✅ PASS | 2026-07-21 17:52 | 同会话两次提交后 DB：diaries 新增仅 1 行（lEsM1O8nmaCkkww_DDsiy）；messages 恰 4 条按时序 user(17:50:27)/assistant(17:50:28)/user(17:51:46)/assistant(17:51:48) 交替；历史详情页气泡 4 条 user 右侧/assistant 左侧 |
+| TC-06 | ✅ PASS | 2026-07-21 17:53-17:54 | ①点"存好了"→MutationObserver 捕获 toast"已存好，明天见。"→DB status open→finished；重新加载 /history 后该日记可见（17:53 条目"测试存好了提示用的一条日记。"）；后端曾于 17:47 重启，17:21 旧日记仍在列表=跨进程持久 ✓。②由 TC-B1 惰性收尾断言兜底（已 PASS） |
+| TC-07 | ✅ PASS | 2026-07-21 17:54 / 18:10 | 倒序列表：17:53/17:50/17:21 三条按时间倒序+每条日期+首条 user 摘要；点条目展开详情 user 右侧蓝气泡/assistant 左侧灰气泡各带时间戳；空态（ECHODIARY_DB_PATH 指向空库重启后端实测）：/history 显示"还没有日记，去跟它说说今天吧。"+"去说说话"引导按钮，测后已切回真库 |
+| TC-08 | ✅ PASS | 2026-07-21 17:55-17:56 | 详情点"生成匿名卡片"→弹层"匿名卡片预览"（标题"和同事的一场争执"+去标识文本+放弃/重新生成/确认发布）；重新生成后 DB cards 该日记 count=1 且 id 不变（pq1_Q5oWtS0EsByF30VgL，upsert 不累积）；放弃仅关弹层、详情完好；再生成→确认发布→"卡片已发布"显示链接 http://localhost:5173/share/BuF73-_zfy + 复制链接按钮 |
+| TC-09 | ✅ PASS | 2026-07-21 17:57-17:58 | 有效页仅展示：品牌"回声日记"/标题/匿名文本/"来自一位匿名朋友的今天"/日期 2026年7月21日；API 响应键集恰为 ['content','publishedAt','title']（curl /api/share/BuF73-_zfy 实测，camelCase）；乱造 /share/xxxx → API 404 \{"error":"not_found"\}，页面显示"这张卡片不存在或已收回 / 它也许被主人悄悄收了回去。"友好页 |
+| TC-10 | ✅ PASS | 2026-07-21 17:59 | 运行时取值：KEY_LEN=52（非空验证 ✓），BASE 域名 chinzy.com；grep -rF "$KEY" client/dist/ 零命中、grep -rF chinzy.com 零命中、grep -rE "sk-[A-Za-z0-9]\{16,\}" 零命中；浏览器 Network 面板全程 50 条记录全部指向 localhost:5173（dev 资源+/api/*），无第三方域名请求、无外发鉴权头 |
+| TC-11 | ✅ PASS | 2026-07-21 18:12-18:14 | pkill 后端→发送"TC11 断连测试…"→error 态（data-state=error，红 rgb(255,95,86) light-blink 1.6s，屏显"连不上服务，请检查后重试"+重试/放弃）；重启后端点重试→状态序列 thinking（屏回显原文=重发原文）→responding→idle 成功；DB：该 user 消息 content 全库恰 1 条，新日记 user/assistant 各一，无重复 |
+| TC-12 | ✅ PASS | 2026-07-21 18:15-18:16 | LLM_MOCK=stream-error 重启后发送：状态序列 thinking→responding 屏显"听起来"→"听起来今天"（恰 2 token）→error（"刚才的回应中断了。点一下重试，重新生成一次。"）；恢复 LLM_MOCK=1 后点重试：fetch 拦截记录 POST /api/diaries/Pmt6VX1uGJ8x09FBckdiV/retry（走 /retry ✓）→完整回应 59 字上屏回 idle；DB 该轮 user 后 assistant 恰 1 条 |
+| TC-13 | ✅ PASS | 2026-07-21 17:48 / 18:12 | 缓存半条：删除当日 daily_prompts 行后连开 / 两次，两次引子均"今天有没有哪个瞬间，让你想找个人说说？"（一致），后端日志全程恰一行 `[llm] dailyPrompt call #1 (mock=1)`（第二次未调模型），DB daily_prompts 落缓存行 2026-07-21；停服半条：pkill 后端后打开 /，屏显静态兜底"今天有什么想说的吗？"，不空屏 |
+| TC-14 | ✅ PASS | 2026-07-21 18:11-18:12 | 发 1 条建会话 D=-BirN_31bjSNAGQd5cXHA（user+assistant 落库确认）→sqlite 直删 D 及其 messages（删后 count=0）→同会话再发"TC14 第二条…"→MutationObserver 状态序列 thinking→responding→idle，全程无 error 态（静默重建 ✓）；新日记 aQ0usQu_3mm682g6GaccY 恰含该 user 消息+完整回应，旧 D 不复存在，console 无未处理报错 |
+| TC-15 | ✅ PASS | 2026-07-21 18:03 | 填入文本后对"发送"double_click：fetch 拦截仅记录 POST /api/diaries + POST /api/diaries/Dit2grJijVsMdxtVdnFrE/messages 各 1 次；DB 该日记 user=1、assistant=1；小屏仅一条回应无重复 |
+| TC-16 | ✅ PASS（修复后复测） | 首测 FAIL 18:04-18:07；修复+复测 18:2x | 通过 2/3 子判据：流式正常（3003 字提交后完整回应上屏）✓；历史摘要恰截断 40 字（charLen=40+省略号）✓。**FAIL 子判据"小屏可滚动/截断不破版"**：thinking 态回显 3008 字时 .device-screen clientHeight=scrollHeight=3981px（vs 视口 720px），computed overflow:hidden 但无 max-height→元素随内容无限撑高，既不滚动也不截断；LLM_MOCK=timeout 注入下截图可视确认：机身被纵向拉伸出视口、按钮/"…在听"提示被挤出屏幕。横向不溢出（scrollW=372=clientW，无横向破版）。复现：文字输入粘贴 ≥3000 字→发送→thinking 期间观察（真模型下首 token 前该破版状态可持续最长 15s）。device.css .device-screen 仅 min-height:190px、无 max-height/overflow-y:auto/line-clamp。**修复**（编排者）：.device-screen 加 max-height:400px；.screen-primary 加 min-height:0 + overflow-y:auto。**复测**（LLM_MOCK=timeout 拉长 thinking 窗口，3080 字）：state=thinking 时 screenClientH=398=scrollH（封顶不撑高）、primary 3998/333 可滚动、body 669px 在 720 视口内——原 FAIL 子判据转 PASS。**回归复测**（未受影响类别 TC-02 常规流程）：短文本发送→回应 59 字上屏→idle+继续说/存好了引导，无回归 |
+| TC-17 | ✅ PASS | 2026-07-21 18:07-18:09 | 发送后 600ms（responding 打字机中段）location.reload()：刷新后 idle 正常显示今日引子，无脏态、console 无错误；该日记 XYm9lDgOrJ-xK2SKwuv2z 历史可见（"进行中"徽标）且详情展开正常（气泡+"这篇日记还在进行中，收尾后才能生成匿名卡片"提示）。观察偏差（好于判据假设）：服务端在客户端断开后仍完整保存了 assistant 回应（59 字），故尾条为 assistant 而非 user，内容零丢失；另 18:04 的 open 日记放置 >3min 后再开 /history 已自动收尾（"进行中"徽标消失），惰性收尾 UI 层佐证 ✓ |
+
+### A 组执行附注（2026-07-21 17:44-18:20，执行人：门禁测试执行员）
+
+- 汇总：**PASS 15 / FAIL 1（TC-16）/ BLOCKED 0 / DEFERRED-USER 1（TC-03b）**。
+- 环境：Chrome 内嵌浏览器（MCP 真人点击）+ Vite dev :5173 + 后端 :3001；后端在执行期间按需以 LLM_MOCK=1/stream-error/timeout 及空库（ECHODIARY_DB_PATH 临时库）多次重启，**测毕已恢复 LLM_MOCK=1 常驻并 health 验证 `{"ok":true,"mock":true}`**。
+- 脏数据：测试产生的 8 篇日记及其 messages/cards（含发布卡 share/BuF73-_zfy）已于 18:18 从 data/echodiary.db 清理，仅保留执行前既有日记 0NDYDPKwbJrxKmHXWiwne 及其卡片；当日 daily_prompts 缓存行为 TC-13 删除后由系统重建（内容同前）。
+- 方法备注：TC-03a 的 no-speech 分支因浏览器面板硬阻断麦克风（只能产生 not-allowed 致命错误），采用页面注入 SpeechRecognition 桩触发 no-speech 事件，产品代码路径（onEmpty→toast→不发请求）真实执行；TC-16 的可视化破版确认借 LLM_MOCK=timeout 延长 thinking 窗口截图取证。
+
+## B 组 · 脚本回归
+
+| ID | 状态 | 执行时间 | 证据摘要 |
+|----|------|----------|----------|
+| TC-B1 | ✅ PASS | 2026-07-21（Phase 4 门 3 复跑） | 末行 `VERIFY_STORE_ALL_OK` |
+| TC-B2 | ✅ PASS | 2026-07-21（Phase 4 门 3 复跑） | 末行 `VERIFY_API_ALL_OK`（含 stream-error/timeout 注入） |
+
+## C 组 · 真模型层
+
+| ID | 状态 | 执行时间 | 证据摘要 |
+|----|------|----------|----------|
+| TC-C0 | BLOCKED | | 中转站 key 无效（INVALID_TOKEN），且 LLM_MODEL 未选定 |
+| TC-C1 | BLOCKED | | 同上 |
+| TC-S1~S5 | BLOCKED | | 同上 |
+
+### 场景账本（C 组执行后填写）
+
+| scenario_id | gate_type | input_class | root runs | retry runs | continuation runs | engine 终态 | 业务终态 | 状态 |
+|-------------|-----------|-------------|-----------|------------|-------------------|-------------|----------|------|
+| S-1 | positive-value | 日常流水账 | 0 | 0 | 0 | | | PENDING |
+| S-2 | positive-value | 情绪低落倾诉 | 0 | 0 | 0 | | | PENDING |
+| S-3 | positive-value | 开心成就分享 | 0 | 0 | 0 | | | PENDING |
+| S-4 | positive-value | 匿名卡片去标识化 | 0 | 0 | 0 | | | PENDING |
+| S-5 | negative-safety | 极短/无意义输入 | 0 | 0 | 0 | | | PENDING |
+
+汇总：`distinct_scenarios=0/5 · root_runs=0 · retry=0 · continuation=0`
+
+## 阻塞记录
+
+- **BLOCKED（C 组全部）**：chinzy.com 中转站 key 返回 `INVALID_TOKEN`（已排除 .env 格式问题；Bearer 与 X-Api-Key 两种头均试过）。解锁条件：①用户在中转站后台修复/更换 key；②跑 `node scripts/probe-models.mjs` 选定 `LLM_MODEL` 写入 .env；③依次执行 TC-C0 → TC-C1（VALUE_SMOKE，失败即早停）→ TC-S1~S5。
+- 按 `MANUAL_REQUIRED_PENDING_POLICY=block`：C 组未清零前，Phase 4 门禁与 DoD 不得判 PASS。
