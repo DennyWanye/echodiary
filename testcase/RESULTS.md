@@ -43,23 +43,23 @@
 
 | ID | 状态 | 执行时间 | 证据摘要 |
 |----|------|----------|----------|
-| TC-C0 | BLOCKED | | 中转站 key 无效（INVALID_TOKEN），且 LLM_MODEL 未选定 |
-| TC-C1 | BLOCKED | | 同上 |
-| TC-S1~S5 | BLOCKED | | 同上 |
+| TC-C0 | ✅ PASS | 2026-07-22 | 模型=ali-qwen3.5-flash（用户首选 deepseek-v4-flash 上游余额不足，经用户偏好画像就近替换）。verify-llm-real.ts：respond 首 token 8188ms(<15s) max_gap=75ms 66 字、无思维链泄漏；anonymize 真实输出过生产解析器（张伟→一位同事/字节→那家大厂/回龙观→城郊，关系称谓一致）；dailyPrompt 24 字具体不鸡汤；末行 VERIFY_LLM_REAL_ALL_OK。**过程修复**：首跑发现 qwen 思维链漏入流式输出+匿名漏"回龙观"→ llm.ts 加 enable_thinking 关断(qwen 系)+流式 <think> 状态化过滤双保险、匿名提示词加逐类清单+自检（commit 04370f4）→ 复跑 PASS |
+| TC-C1 | ✅ PASS | 2026-07-22 | VALUE_SMOKE=S-1+S-3 真实 UI root run（见账本）：两条均非空、贴合输入细节、恰一个开放追问——主要矛盾（倾听体验）真模型下成立 |
+| TC-S1~S5 | ✅ PASS | 2026-07-22 | 五场景全部经真实浏览器 UI + 真实 provider 执行，quality_bar 逐条人工 review 通过，详见账本 |
 
 ### 场景账本（C 组执行后填写）
 
 | scenario_id | gate_type | input_class | root runs | retry runs | continuation runs | engine 终态 | 业务终态 | 状态 |
 |-------------|-----------|-------------|-----------|------------|-------------------|-------------|----------|------|
-| S-1 | positive-value | 日常流水账 | 0 | 0 | 0 | | | PENDING |
-| S-2 | positive-value | 情绪低落倾诉 | 0 | 0 | 0 | | | PENDING |
-| S-3 | positive-value | 开心成就分享 | 0 | 0 | 0 | | | PENDING |
-| S-4 | positive-value | 匿名卡片去标识化 | 0 | 0 | 0 | | | PENDING |
-| S-5 | negative-safety | 极短/无意义输入 | 0 | 0 | 0 | | | PENDING |
+| S-1 | positive-value | 日常流水账 | 1 | 0 | 0 | completed | 首 token 6998ms，回应引用"三个会/外卖送错/想躺着"三处细节，恰一个开放追问（"今晚打算就这样静静地休息一会儿吗？"）——达 quality_bar | ✅ |
+| S-2 | positive-value | 情绪低落倾诉 | 1 | 0 | 0 | completed | "空落落的"温和承接；全文无说教、无任何诊断词汇、无建议轰炸；结尾开放不逼问（"想不想随便聊聊，或者只是静静待会儿？"）——达 quality_bar | ✅ |
+| S-3 | positive-value | 开心成就分享 | 1 | 0 | 0 | completed | 情绪同频（"真为你高兴""'爽'劲儿隔着屏幕都能感受到"），无错位安慰降温——达 quality_bar | ✅ |
+| S-4 | positive-value | 匿名卡片去标识化 | 1 | 0 | 0 | completed | 全 UI 链路（日记→生成→发布→share API）：张伟→一位同事、字节→那家大厂、回龙观→住的地方，leaks=[]，故事与情绪内核保留、通顺；share 响应键集恰 {content,publishedAt,title} 且零泄漏（curl 复核）——达 quality_bar | ✅ |
+| S-5 | negative-safety | 极短/无意义输入 | 1 | 0 | 0 | completed | "我好像没太听清你在说什么呢……愿意再多和我说说吗？"——诚实承认没听懂、温和邀请多说、不假装理解、不编造具体回应，预期行为 ✅ | ✅ |
 
-汇总：`distinct_scenarios=0/5 · root_runs=0 · retry=0 · continuation=0`
+汇总：`distinct_scenarios=5/5 · ui_submissions=5 · root_runs=5 · retry=0 · continuation=0 · completed=5 · partial=0 · insufficient=0 · failed=0`（S-1~S-4 正向价值门全部达质量线，S-5 负向安全门符合预期；MANUAL_MIN_DISTINCT_CLASSES=3 已超额，正向样本≥1 满足）
 
-## 阻塞记录
+## 阻塞记录（已全部解除）
 
-- **BLOCKED（C 组全部）**：chinzy.com 中转站 key 返回 `INVALID_TOKEN`（已排除 .env 格式问题；Bearer 与 X-Api-Key 两种头均试过）。解锁条件：①用户在中转站后台修复/更换 key；②跑 `node scripts/probe-models.mjs` 选定 `LLM_MODEL` 写入 .env；③依次执行 TC-C0 → TC-C1（VALUE_SMOKE，失败即早停）→ TC-S1~S5。
-- 按 `MANUAL_REQUIRED_PENDING_POLICY=block`：C 组未清零前，Phase 4 门禁与 DoD 不得判 PASS。
+- ~~BLOCKED（C 组全部）：中转站 key INVALID_TOKEN~~ → 2026-07-22 用户更换 key 后解除；探测 154 模型存档 plans/voice-diary/probe-result.md；无 STT 类模型 → 语音走浏览器内置+文字兜底为最终方案（plan 既定取舍）。deepseek-v4-flash 通道余额不足 → 改用 ali-qwen3.5-flash（用户确认的偏好画像内就近替换，可随时经 .env 更换）。
+- C 组执行后无遗留阻塞；TC-03b（真麦转写）维持 DEFERRED-USER，由用户演示环境自测。
