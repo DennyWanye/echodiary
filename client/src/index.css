@@ -1,111 +1,137 @@
+/* ============================================================
+ * EchoDiary base layer: CSS variables + reset.
+ * Full visual polish is deferred to Task 12; keep this minimal.
+ * ============================================================ */
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  color-scheme: dark;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  /* room / device surfaces */
+  --bg-room: #0e0f14;
+  --panel: #1d1e26;
+  --panel-edge: #2d2e39;
+  --screen-bg: #0a0b10;
+  --screen-text: #e8e6df;
+  --screen-dim: #868ba1;
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  /* text */
+  --text: #c9cbd6;
+  --text-dim: #7d8191;
+  --accent: #7f9cf5;
+  --danger: #ff6b6b;
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
+  /* status light colors (five device states) */
+  --light-idle: #f2e3c8;
+  --light-listening: #3ad6b6;
+  --light-thinking: #ffb454;
+  --light-responding: #6ea8ff;
+  --light-error: #ff5f56;
+
+  --font-sans:
+    -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
+    'Segoe UI', Roboto, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
+*,
+*::before,
+*::after {
   box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
 }
 
 body {
   margin: 0;
+  font: 16px/1.6 var(--font-sans);
+  color: var(--text);
+  background: var(--bg-room);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+button {
+  font: inherit;
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
+a {
+  color: var(--accent);
 }
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
+
+/* ---- temporary placeholder-page / dev helpers (revisited in T9~T12) ---- */
+
+.page-placeholder {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px 16px;
+  text-align: center;
 }
-p {
+
+.page-placeholder h1 {
   margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--screen-text);
 }
 
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+.page-placeholder p {
+  margin: 0;
+  color: var(--text-dim);
 }
 
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+.page-home {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-nav {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  padding: 10px 0 24px;
+  font-size: 14px;
+}
+
+.debug-panel {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  padding: 8px 10px;
+  border: 1px dashed var(--panel-edge);
+  border-radius: 10px;
+  background: rgba(20, 21, 28, 0.9);
+  font-size: 12px;
+}
+
+.debug-panel .debug-title {
+  width: 100%;
+  color: var(--text-dim);
+  letter-spacing: 0.1em;
+}
+
+.debug-panel button {
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  background: #191b22;
+  color: var(--text-dim);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.debug-panel button[data-active='true'] {
+  color: var(--screen-text);
+  border-color: var(--accent);
 }
