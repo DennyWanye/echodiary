@@ -36,7 +36,7 @@
 | `src/machine/deviceState.ts` | 设备状态机（五态 + 转移规则，见 §1；含文字提交的 `idle → thinking` 直达转移），唯一状态来源 |
 | `src/components/DeviceShell.tsx` | 设备外壳：拟物布局，容纳按钮/状态灯/小屏 |
 | `src/components/StatusLight.tsx` | 状态灯：五态颜色/呼吸动画（error 为红色慢闪，见 §1） |
-| `src/components/DeviceScreen.tsx` | 小屏：引子展示、转写回显、AI 回应打字机效果、错误态 |
+| `src/components/DeviceScreen.tsx` | 小屏：引子展示、转写回显、AI 回应打字机效果、错误态；屏幕 max-height 400px，超长内容在 `.screen-primary` 内滚动（TC-16 修复） |
 | `src/components/TalkButton.tsx` | 按住说话按钮（pointerdown/up），不支持语音时切换为开始/结束点击 |
 | `src/hooks/useSpeech.ts` | Web Speech API 封装：兼容检测、interim 结果、失败回调（AC-2） |
 | `src/components/TextInputFallback.tsx` | 文字输入兜底组件：语音不可用/失败/用户主动切换时，在 Home 设备屏下方渲染输入框，走与语音相同的提交链路（AC-2） |
@@ -91,6 +91,7 @@ daily_prompts(date TEXT PK, content TEXT)
   2. **匿名改写**（非流式，要求纯 JSON `{title, content}`）：去除/泛化人名、公司、地点等，保留情绪与故事内核（场景 S-4）。**解析兜底**：先剥离 markdown 围栏/前后杂文再 `JSON.parse`；仍失败则自动重试一次（提示词追加"只输出 JSON"）；再失败返回 502，前端弹错误提示可重新生成。
   3. **每日引子**（非流式）：一句开口引子，落库当日缓存。
 - 失败与超时：**首 token 15s 超时**；失败/超时/流中断 → SSE 发 `error` 事件 → 前端进入 `error` 态（小屏错误提示 + 重试按钮），重试调用 `/retry` 端点（重新生成语义），已录入内容留在会话中（AC-11）。
+- **思考型模型适配**（实现期新增，验收于 TC-C0）：qwen 系模型按模型名下发 `enable_thinking:false`；流式路径带 `<think>…</think>` 状态化过滤器、非流式路径 `stripThink`，双保险防思维链上屏。模型经 `.env` 的 `LLM_MODEL` 配置（当前 ali-qwen3.5-flash），可随时更换。
 - STT 探测：开发期用 `GET {BASE_URL}/v1/models` 探测中转站有无 whisper 类模型；有则加 `POST /api/stt`（前端录音上传兜底），无则文字输入兜底即达 AC-2。**该决策在 phase-1 plan 中以探测结果落定。**
 
 ## 5. 关键取舍（面试文档素材）
