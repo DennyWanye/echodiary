@@ -1,3 +1,4 @@
+<!-- plan-status: finalized -->
 # Plan：回声日记 EchoDiary（方式 A 软件模拟设备）
 
 > 依据：`../../acceptance.md`（AC-1~AC-11、S-1~S-5）+ `../../ARCHITECTURE/ARCHITECTURE.md`（五态状态机、REST API、数据模型均以架构文档为准，本 plan 不复述只引用）。
@@ -31,7 +32,7 @@
 | `package.json`（根） | scripts：`dev`（concurrently 双起）、`build`、`start`（server 托管 client/dist） |
 | `server/package.json`, `server/tsconfig.json` | Express + TS，tsx 运行 |
 | `server/src/index.ts` | 装配、静态托管、错误中间件 |
-| `server/src/env.ts` | env 读取校验（OPENAI_BASE_URL/OPENAI_API_KEY/LLM_MODEL/PORT） |
+| `server/src/env.ts` | env 读取校验（OPENAI_BASE_URL/OPENAI_API_KEY/LLM_MODEL/PORT；可选 LLM_MOCK——为真时前四项不强制） |
 | `server/src/services/store.ts` | SQLite 数据层（4 表 + DAO） |
 | `server/src/services/llm.ts` | respond 流式 / anonymize / dailyPrompt，首 token 15s 超时 |
 | `server/src/prompts.ts` | 三类系统提示词 |
@@ -120,12 +121,13 @@
   - **请求未达服务端**（fetch 抛 TypeError/无响应头）：user 消息未落库 → 本地保留 `ctx.draft`，重试按钮**重发 `POST /messages`（带 draft 原文）**；
   - **SSE 已建立后失败**（收到 `event:error` 或流中断）：user 消息已落库 → 重试按钮走 **`POST /retry`**（重新生成，不追加消息）；
   - 判别实现：`streamMessage` 的 onError 回调带 `phase: 'connect' | 'stream'` 标记，Home 据此选路径；两类放弃均回 idle，内容零丢失——stream 类已在库；connect 类放弃后**展示 TextInputFallback 并预填 `ctx.draft`**（语音模式下输入框默认隐藏，此处强制显示）。
+  - **404 兜底**：重发 `POST /messages/:id` 若返回 404（0 消息会话已被惰性收尾删除），静默 `POST /api/diaries` 重建会话后携 draft 再发，内容不丢。
 - 验证：浏览器全闭环手测两轮对话+保存；刷新后 History 可见；**两类错误路径各演练一次**（kill server 触发 connect 类；mock 桩注入流中断触发 stream 类），断言库内消息数正确、无重复无丢失。
 - 依赖：Task 7、8。
 
 ### Task 10 — History + CardPreviewModal  [AC-6/8/9]
 - 列表（日期倒序、摘要）；空态引导文案"还没有日记，去跟它说说今天吧"。status=open 的日记（惰性收尾窗口内）显示"进行中"角标，不可生成卡片。详情展开完整对话（user/assistant 分侧）。
-- `CardPreviewModal`：详情内"生成匿名卡片"按钮 → loading → 预览（标题+文本，卡片视觉样式）→ [重新生成 | 放弃 | 确认发布]；发布成功显示 `/share/:id` 链接 + 复制按钮。
+- `CardPreviewModal`：详情内"生成匿名卡片"按钮 → loading → 预览（标题+文本，卡片视觉样式）→ [重新生成 | 放弃 | 确认发布]；发布成功显示 `/share/:id` 链接 + 复制按钮；`anonymize` 返回 502/超时 → 弹层内错误提示 + "重新生成"按钮（照架构 §4）。
 - 验证：含 S-4 类日记走通 生成→重新生成（覆盖）→发布→复制链接。
 - 依赖：Task 6、5。
 

@@ -1,4 +1,4 @@
-<!-- last-calibrated: INIT（greenfield，首次提交后由基线快照更新为 commit hash） -->
+<!-- last-calibrated: f8d5b44 -->
 
 # 回声日记（EchoDiary）架构基线
 
