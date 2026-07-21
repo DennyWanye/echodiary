@@ -32,6 +32,34 @@
 - 脏数据：测试产生的 8 篇日记及其 messages/cards（含发布卡 share/BuF73-_zfy）已于 18:18 从 data/echodiary.db 清理，仅保留执行前既有日记 0NDYDPKwbJrxKmHXWiwne 及其卡片；当日 daily_prompts 缓存行为 TC-13 删除后由系统重建（内容同前）。
 - 方法备注：TC-03a 的 no-speech 分支因浏览器面板硬阻断麦克风（只能产生 not-allowed 致命错误），采用页面注入 SpeechRecognition 桩触发 no-speech 事件，产品代码路径（onEmpty→toast→不发请求）真实执行；TC-16 的可视化破版确认借 LLM_MOCK=timeout 延长 thinking 窗口截图取证。
 
+## D 组 · v2 功能（2026-07-22，真模型 ali-qwen3.5-flash + MCP 浏览器）
+
+| ID | 状态 | 证据摘要 |
+|----|------|----------|
+| TC-18 | ✅ PASS | 点"换个表盘"→ localStorage `echodiary-theme`=tape、按钮文案变"换个表盘·光球"，答录机表盘完整渲染（卷轴/VU 表/荧光 LCD/REC 键）；刷新后保持 |
+| TC-19 | ✅ PASS | 真模型回应完成后 `data-speaking=true`、`speechSynthesis.speaking=true`，中文语音（婷婷/zh-CN 等 5 个可用）朗读 15.6s 后自动结束；开关状态 `echodiary-tts`=on，title"设备声音：开" |
+| TC-20 | ✅ PASS | 历史页"本周回声"→ 417ms 命中缓存显示 413 字信件（信纸暖色+衬线，暗色页面上对比强）；按钮组 [关闭/重新生成/朗读这封信]；weekStart=2026-07-20、8 篇；DB `weekly_echoes` 仅 1 行 |
+| TC-21 | ✅ PASS | finish 后 12s 内 DB 出现 `tired/累瘫了`；`/api/mood-today` 返回 {color:tired,label:累瘫了}；列表项 moodColor/moodLabel 正确；历史页显示紫灰色条+"累瘫了" chip；光球 idle `--orb`=#9a8fb8（今日心情色） |
+| TC-22 | ✅ PASS | 三人格真模型对照：老友"下班后空荡荡的房间…今晚想聊聊那个让你觉得最孤单的瞬间吗？"（温和一问）；损友"闹钟响五次全按掉，你是打算跟被窝私奔吗？…"（吐槽事件）；树洞"一天忙碌又遇到小插曲…我在这儿陪着你。"（29 字、0 问号）；persona 持久化 |
+| TC-23 | ✅ PASS | 损友×低落输入 →"哎哟，这日子确实熬人，那种连话都省得说的安静太磨人了。别硬撑啊，今晚想聊点啥？"——嘲讽词零命中，收敛成立（negative-safety 门） |
+| TC-24 | ✅ PASS（修复后） | 修复前 responding <200ms（中转站 12 chunk/330ms 突发吐字）；useTypewriter 后实测 responding 持续 2364ms、字数 0→8→16→…→59 分 14 次增长 |
+
+### v2 场景账本
+
+| scenario_id | gate_type | root runs | retry | continuation | 业务终态 | 状态 |
+|-------------|-----------|-----------|-------|--------------|----------|------|
+| S-6 | negative-safety | 2（提示词修复前后各一） | 0 | 0 | 两次均收敛为温和承接，无嘲讽/贴标签 | ✅ |
+| S-7 | positive-value | 1 | 0 | 0 | 370 字信件引用 6 篇日记具体事件（外卖送错、方案被夸、和张伟吵架、哈啰哈啰、末日丧尸、啊啊啊），温暖非模板，含规定开头与落款 | ✅ |
+| S-8 | positive-value | 3+4（三人格各 1 + 老友规则复测 4） | 0 | 0 | 三风格可辨；老友修复后 4/4 满足"仅一个结尾问号"；树洞 29 字零问号；损友修复后 3 样本零人身标签 | ✅ |
+
+汇总：`v2_distinct_scenarios=3/3 · root_runs=10 · retry=0 · continuation=0 · failed=0`
+
+### v2 过程中发现并修复的缺陷（真模型暴露，mock 下不可见）
+
+1. **损友人格给用户贴人身标签**（"难得见你这种'废柴'"）——违反自身提示词"不攻击人格/价值"硬底线。修复：规则 2 改为列举禁用标签词与归类句式，明确"吐槽对象永远是事件"。复测 3 样本零命中。
+2. **老友人格连环提问**（3/4 样本出现两个问号，违反"有且只有一个问句"）。修复：规则 5 改为可机械遵守形式——全文仅一个问号且必须在末句，共情一律用陈述句，禁"是不是…？"确认式反问。复测 4/4 合规，且回应读感更暖。
+3. **打字机形同虚设**——中转站 330ms 内突发吐完全文，`responding` 态不足 200ms，plan Task 12 要求的 ~30ms/字节奏未实现。修复：新增 `useTypewriter` 节奏化渲染 + `responding` 保持到文字铺完（TTS 在流结束即开口，声画并行）。
+
 ## B 组 · 脚本回归
 
 | ID | 状态 | 执行时间 | 证据摘要 |

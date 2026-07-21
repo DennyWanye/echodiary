@@ -94,6 +94,17 @@ daily_prompts(date TEXT PK, content TEXT)
 - **思考型模型适配**（实现期新增，验收于 TC-C0）：qwen 系模型按模型名下发 `enable_thinking:false`；流式路径带 `<think>…</think>` 状态化过滤器、非流式路径 `stripThink`，双保险防思维链上屏。模型经 `.env` 的 `LLM_MODEL` 配置（当前 ali-qwen3.5-flash），可随时更换。
 - STT 探测：开发期用 `GET {BASE_URL}/v1/models` 探测中转站有无 whisper 类模型；有则加 `POST /api/stt`（前端录音上传兜底），无则文字输入兜底即达 AC-2。**该决策在 phase-1 plan 中以探测结果落定。**
 
+## 4b. v2 增量（AC-12~16，2026-07-22）
+
+| 能力 | 承载 |
+|------|------|
+| 双表盘（AC-12） | `client/src/components/themes/{OrbDevice,TapeDevice}.tsx` + `themes.css` + `DeviceThemeProps.ts`；选择存 localStorage `echodiary-theme`。原 DeviceShell/DeviceScreen/StatusLight/TalkButton 四件套已删除（原型择优转正，决策留档 `plans/voice-diary/prototype-verdict.md`） |
+| 设备开口说话（AC-13） | `client/src/hooks/useTts.ts`（speechSynthesis，中文 voice 优选，开关存 `echodiary-tts`）；流结束即开口，speaking 状态驱动表盘动效 |
+| 打字机节奏（Task 12 补齐） | `client/src/hooks/useTypewriter.ts`：到达与显示解耦，~30ms/字、积压自动加速；`responding` 保持到铺完才转 idle |
+| 每周回声（AC-14） | 表 `weekly_echoes(week_start PK, content, diary_count, created_at)`；`GET/POST /api/weekly-echo`（同周 UPSERT，无日记 409）；`WEEKLY_PROMPT`；UI `pages/WeeklyEchoModal.tsx` |
+| 情绪光谱（AC-15） | `diaries` 增列 `mood_color/mood_label`（启动迁移）；`services/mood.ts` 在 finish 与惰性收尾后 fire-and-forget 分类（幂等、吞错）；`GET /api/mood-today`；UI `client/src/mood.ts` 调色板 + 历史色条 + 光球 idle 染色 |
+| 倾听人格（AC-16） | `prompts.ts` 的 `listenerPrompt(persona)`（friend/roast/quiet）；`/messages` 与 `/retry` 接受 `persona`；选择存 `echodiary-persona`。roast 含【最高优先级】低落输入自动收敛规则与人身标签禁例 |
+
 ## 5. 关键取舍（面试文档素材）
 
 - **better-sqlite3 而非 JSON 文件**：真实数据层更有说服力，同步 API 免去演示规模下的异步复杂度；风险=原生模块安装，兜底=lowdb（接口在 store.ts 内收敛，可替换）。
