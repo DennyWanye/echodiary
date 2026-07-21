@@ -10,4 +10,19 @@
 - `plans/` — 实现计划（生成中）
 - `testcase/` — 测试用例（生成中）
 
-（README 的完整版：目标用户、运行方式、技术说明、关键取舍等，将在实现完成后的收尾阶段补全。）
+## 运行方式
+
+```bash
+npm install && (cd server && npm install) && (cd client && npm install)
+
+# 配置：复制 .env.example 为 .env，填入 OpenAI 兼容中转站的 BASE_URL / API_KEY / 模型名
+#（无凭据想先跑通体验：在 .env 里设 LLM_MOCK=1）
+
+npm run dev      # 开发：server :3001 + client :5173（Vite 代理 /api）
+npm run build    # 构建前端到 client/dist
+npm run start    # 生产演示：server :3001 同时托管前端构建产物
+```
+
+演示入口：开发时打开 http://localhost:5173（生产模式打开 http://localhost:3001）。需要 Chrome 桌面版（语音输入用浏览器内置识别，不可用时自动落文字输入）。
+
+（README 的完整版：目标用户、技术说明、关键取舍等，将在实现完成后的收尾阶段补全。）

@@ -1,18 +1,182 @@
-import { Link } from 'react-router-dom';
-
 /**
- * History — MINIMAL PLACEHOLDER.
- * TODO(T10): diary list (date desc + summary + 进行中 badge), empty-state
- * guidance, detail view with full conversation, and CardPreviewModal
- * (generate / regenerate / publish / copy link). Use api/client.listDiaries,
- * getDiary, generateCard, publishCard.
+ * History (Task 10 / AC-6/8/9): date-desc diary list with summaries,
+ * empty-state guidance, inline detail (full user/assistant conversation),
+ * "进行中" badge for still-open diaries (card generation disabled for them),
+ * and the CardPreviewModal entry point.
  */
+
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getDiary, listDiaries } from '../api/client';
+import type { DiaryDetail, DiarySummary } from '../api/client';
+import CardPreviewModal from './CardPreviewModal';
+import './pages.css';
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export default function History() {
+  const [diaries, setDiaries] = useState<DiarySummary[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<DiaryDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  /** Diary id whose CardPreviewModal is open; null = closed. */
+  const [cardDiaryId, setCardDiaryId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    listDiaries()
+      .then((list) => {
+        if (!cancelled) setDiaries(list);
+      })
+      .catch(() => {
+        if (!cancelled) setListError('日记列表暂时打不开，稍后再来看看吧。');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load the detail whenever a diary is selected.
+  useEffect(() => {
+    if (selectedId === null) {
+      setDetail(null);
+      setDetailError(null);
+      return;
+    }
+    let cancelled = false;
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    getDiary(selectedId)
+      .then((d) => {
+        if (!cancelled) setDetail(d);
+      })
+      .catch(() => {
+        if (!cancelled) setDetailError('这篇日记暂时打不开，稍后再试试。');
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedId((cur) => (cur === id ? null : id));
+  };
+
   return (
-    <main className="page-placeholder">
-      <h1>日记回顾</h1>
-      <p>TODO：历史列表与匿名卡片将在后续任务（Task 10）实现。</p>
-      <Link to="/">回到设备</Link>
+    <main className="page-history">
+      <header className="page-history-header">
+        <h1>日记回顾</h1>
+        <Link to="/">回到设备</Link>
+      </header>
+
+      {listError && <p className="page-note">{listError}</p>}
+
+      {!listError && diaries === null && (
+        <p className="page-note">正在翻开日记本……</p>
+      )}
+
+      {diaries !== null && diaries.length === 0 && (
+        <div className="history-empty">
+          <p>还没有日记，去跟它说说今天吧。</p>
+          <Link to="/">去说说话</Link>
+        </div>
+      )}
+
+      {diaries !== null && diaries.length > 0 && (
+        <ul className="history-list">
+          {diaries.map((diary) => {
+            const selected = selectedId === diary.id;
+            return (
+              <li
+                key={diary.id}
+                className="history-item"
+                data-selected={selected}
+              >
+                <button
+                  type="button"
+                  className="history-item-head"
+                  onClick={() => toggleSelect(diary.id)}
+                >
+                  <span className="history-item-meta">
+                    <span>{formatDate(diary.createdAt)}</span>
+                    {diary.status === 'open' && (
+                      <span className="history-badge">进行中</span>
+                    )}
+                  </span>
+                  <span className="history-item-summary">
+                    {diary.summary || '（这一天还没说什么）'}
+                  </span>
+                </button>
+
+                {selected && (
+                  <div className="history-detail">
+                    {detailLoading && (
+                      <p className="page-note">正在展开这一天……</p>
+                    )}
+                    {detailError && <p className="page-note">{detailError}</p>}
+                    {detail && detail.id === diary.id && (
+                      <>
+                        <div className="chat-log">
+                          {detail.messages.map((msg) => (
+                            <div
+                              key={msg.id}
+                              className="chat-msg"
+                              data-role={msg.role}
+                            >
+                              {msg.content}
+                              <span className="chat-msg-time">
+                                {formatDate(msg.createdAt)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="history-detail-actions">
+                          {detail.status === 'open' ? (
+                            <span className="history-detail-hint">
+                              这篇日记还在进行中，收尾后才能生成匿名卡片
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="primary-btn"
+                              onClick={() => setCardDiaryId(diary.id)}
+                            >
+                              生成匿名卡片
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {cardDiaryId !== null && (
+        <CardPreviewModal
+          diaryId={cardDiaryId}
+          onClose={() => setCardDiaryId(null)}
+        />
+      )}
     </main>
   );
 }

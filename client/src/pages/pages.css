@@ -1,0 +1,372 @@
+/* ============================================================
+ * Page-level styles (Tasks 9/10/11): Home extras, History list +
+ * detail + CardPreviewModal, Share public card.
+ * Correct hierarchy & state expression first; polish lands in T12.
+ * ============================================================ */
+
+/* ------------------------------ shared bits ------------------------------ */
+
+.link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  font-size: inherit;
+}
+
+.page-note {
+  color: var(--text-dim);
+  font-size: 14px;
+  text-align: center;
+  margin: 24px 0;
+}
+
+/* ------------------------------- History --------------------------------- */
+
+.page-history {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.page-history-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-history-header h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--screen-text);
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-item {
+  border: 1px solid var(--panel-edge);
+  border-radius: 14px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.history-item[data-selected='true'] {
+  border-color: var(--accent);
+}
+
+.history-item-head {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border: none;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-item-head:hover {
+  background: rgba(127, 156, 245, 0.06);
+}
+
+.history-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.history-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--light-listening);
+  color: var(--light-listening);
+  font-size: 11px;
+}
+
+.history-item-summary {
+  font-size: 15px;
+  color: var(--screen-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-empty {
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+/* ------------------------- History detail (chat) ------------------------- */
+
+.history-detail {
+  border-top: 1px solid var(--panel-edge);
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-msg {
+  max-width: 82%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chat-msg[data-role='user'] {
+  align-self: flex-end;
+  background: #2a3350;
+  color: var(--screen-text);
+  border-bottom-right-radius: 4px;
+}
+
+.chat-msg[data-role='assistant'] {
+  align-self: flex-start;
+  background: #23242c;
+  color: var(--text);
+  border-bottom-left-radius: 4px;
+}
+
+.chat-msg-time {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.history-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-detail-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.primary-btn {
+  padding: 7px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: rgba(127, 156, 245, 0.12);
+  color: var(--screen-text);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.primary-btn:hover:not(:disabled) {
+  background: rgba(127, 156, 245, 0.24);
+}
+
+.primary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ghost-btn {
+  padding: 7px 16px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ghost-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--screen-text);
+}
+
+.ghost-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* --------------------------- CardPreviewModal ----------------------------- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 7, 10, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.modal {
+  width: min(440px, 94vw);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--screen-text);
+}
+
+.modal-status {
+  margin: 24px 0;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+.modal-error {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 95, 86, 0.5);
+  border-radius: 10px;
+  background: rgba(255, 95, 86, 0.08);
+  color: var(--danger);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* anonymous card visual (shared by modal preview & share page) */
+.anon-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 20px;
+  border: 1px solid #3a3348;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #262033 0%, #1b1824 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.anon-card-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #efe9dc;
+  line-height: 1.5;
+}
+
+.anon-card-content {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.9;
+  color: #cdc8d8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.anon-card-footer {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  font-size: 12px;
+  color: #8d87a0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.share-link-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.share-link-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+  background: #15161c;
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* --------------------------------- Share ---------------------------------- */
+
+.page-share {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 40px 16px;
+}
+
+.page-share .anon-card {
+  width: min(460px, 94vw);
+}
+
+.page-share-brand {
+  font-size: 13px;
+  letter-spacing: 0.24em;
+  color: var(--text-dim);
+}
+
+.page-share-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+.page-share-missing h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--screen-text);
+}
