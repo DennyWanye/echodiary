@@ -127,15 +127,85 @@ async function* mockRespondSource(): AsyncGenerator<string> {
 
 // ---------- respond (streaming) ----------
 
+/**
+ * Stateful <think>…</think> filter for reasoning models (e.g. qwen3.5):
+ * suppresses chain-of-thought deltas so only the real reply streams out.
+ * Handles tags split across chunks by buffering partial tag prefixes.
+ */
+function createThinkFilter(): (delta: string) => string {
+  let inThink = false;
+  let pending = '';
+  return (delta: string): string => {
+    let buf = pending + delta;
+    pending = '';
+    let out = '';
+    for (;;) {
+      if (inThink) {
+        const close = buf.indexOf('</think>');
+        if (close < 0) {
+          // keep a partial '</think' tail in case the tag spans chunks
+          const tail = buf.slice(-8);
+          pending = '</think>'.startsWith(tail) || tail.includes('<') ? tail : '';
+          return out;
+        }
+        buf = buf.slice(close + '</think>'.length);
+        inThink = false;
+      } else {
+        const open = buf.indexOf('<think>');
+        if (open < 0) {
+          const tail = buf.slice(-7);
+          const cut = tail.lastIndexOf('<');
+          if (cut >= 0 && '<think>'.startsWith(tail.slice(cut))) {
+            pending = tail.slice(cut);
+            out += buf.slice(0, buf.length - pending.length);
+          } else {
+            out += buf;
+          }
+          return out;
+        }
+        out += buf.slice(0, open);
+        buf = buf.slice(open + '<think>'.length);
+        inThink = true;
+      }
+    }
+  };
+}
+
+/** Strip full <think>…</think> blocks (and a dangling opener) from a whole string. */
+export function stripThink(text: string): string {
+  return text.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^[\s\S]*?<\/think>/, '').replace(/<think>[\s\S]*$/, '').trim();
+}
+
+/**
+ * Qwen-style reasoning models accept `enable_thinking:false` (relay passes it
+ * through); other providers may reject unknown params, so gate by model name.
+ * The stream-side think-filter below stays as defense in depth.
+ */
+function thinkingDisableParams(): Record<string, unknown> {
+  return /qwen/i.test(env.LLM_MODEL) ? { enable_thinking: false } : {};
+}
+
 async function* realRespondSource(history: ChatMessage[]): AsyncGenerator<string> {
   const stream = await client().chat.completions.create({
     model: env.LLM_MODEL,
     temperature: 0.7,
     stream: true,
     messages: [{ role: 'system' as const, content: LISTENER_PROMPT }, ...history],
-  });
+    ...thinkingDisableParams(),
+  } as Parameters<ReturnType<typeof client>['chat']['completions']['create']>[0] & { stream: true });
+  const filter = createThinkFilter();
+  // Some providers stream leading whitespace before/after the think block —
+  // swallow it until the first visible character of the actual reply.
+  let started = false;
   for await (const chunk of stream) {
-    const token = chunk.choices[0]?.delta?.content;
+    const raw = chunk.choices[0]?.delta?.content;
+    if (!raw) continue;
+    let token = filter(raw);
+    if (!started) {
+      token = token.replace(/^\s+/, '');
+      if (token === '') continue;
+      started = true;
+    }
     if (token) yield token;
   }
 }
@@ -170,10 +240,11 @@ async function nonStreamCompletion(
           { role: 'system' as const, content: systemPrompt },
           ...userMessages.map((content) => ({ role: 'user' as const, content })),
         ],
-      },
+        ...thinkingDisableParams(),
+      } as Parameters<ReturnType<typeof client>['chat']['completions']['create']>[0] & { stream?: false },
       { signal: AbortSignal.timeout(NON_STREAM_TIMEOUT_MS) },
     );
-    return completion.choices[0]?.message?.content ?? '';
+    return stripThink(completion.choices[0]?.message?.content ?? '');
   } catch (err) {
     if (isAbortLike(err)) throw new LlmTimeoutError(`no response within ${NON_STREAM_TIMEOUT_MS}ms`);
     throw err;
