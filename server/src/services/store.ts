@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS weekly_echoes (
   diary_count INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tarot_readings (
+  drawn_date TEXT PRIMARY KEY,
+  payload TEXT NOT NULL,
+  diary_count INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
 `);
 
 // v2 AC-15 startup migration: add mood columns to pre-v2 databases; ignore "already exists".
@@ -267,6 +273,42 @@ export function upsertWeeklyEcho(weekStart: string, content: string, diaryCount:
        created_at = excluded.created_at`,
   ).run(weekStart, content, diaryCount, now());
   return getWeeklyEcho(weekStart) as WeeklyEcho;
+}
+
+// ---------- tarot portrait (v3 AC-19) ----------
+
+export interface TarotRow {
+  drawn_date: string;
+  payload: string;
+  diary_count: number;
+  created_at: string;
+}
+
+/** All finished diaries (newest last), for the tarot digest. */
+export function listAllFinishedDiaries(): Diary[] {
+  cleanupStaleOpenDiaries();
+  return db
+    .prepare(`SELECT * FROM diaries WHERE status = 'finished' ORDER BY created_at, rowid`)
+    .all() as Diary[];
+}
+
+export function getTarotReading(drawnDate: string): TarotRow | undefined {
+  return db.prepare('SELECT * FROM tarot_readings WHERE drawn_date = ?').get(drawnDate) as
+    | TarotRow
+    | undefined;
+}
+
+/** UPSERT on drawn_date: re-drawing the same day overwrites the single row. */
+export function upsertTarotReading(drawnDate: string, payload: string, diaryCount: number): TarotRow {
+  db.prepare(
+    `INSERT INTO tarot_readings (drawn_date, payload, diary_count, created_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(drawn_date) DO UPDATE SET
+       payload = excluded.payload,
+       diary_count = excluded.diary_count,
+       created_at = excluded.created_at`,
+  ).run(drawnDate, payload, diaryCount, now());
+  return getTarotReading(drawnDate) as TarotRow;
 }
 
 // ---------- messages ----------

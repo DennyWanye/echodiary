@@ -5,6 +5,9 @@ import {
   DAILY_PROMPT_PROMPT,
   MOOD_PROMPT,
   WEEKLY_PROMPT,
+  TAROT_PROMPT,
+  TAROT_ARCHETYPE_KEYS,
+  customListenerPrompt,
   listenerPrompt,
   type Persona,
 } from '../prompts.js';
@@ -50,8 +53,11 @@ const callCounts: Record<string, number> = {
   dailyPrompt: 0,
   weeklyEcho: 0,
   classifyMood: 0,
+  drawTarot: 0,
 };
-function logCall(name: 'respond' | 'anonymize' | 'dailyPrompt' | 'weeklyEcho' | 'classifyMood'): void {
+function logCall(
+  name: 'respond' | 'anonymize' | 'dailyPrompt' | 'weeklyEcho' | 'classifyMood' | 'drawTarot',
+): void {
   callCounts[name] = (callCounts[name] ?? 0) + 1;
   console.log(`[llm] ${name} call #${callCounts[name]} (mock=${env.LLM_MOCK || 'off'})`);
 }
@@ -200,12 +206,28 @@ function thinkingDisableParams(): Record<string, unknown> {
   return /qwen/i.test(env.LLM_MODEL) ? { enable_thinking: false } : {};
 }
 
-async function* realRespondSource(history: ChatMessage[], persona: Persona): AsyncGenerator<string> {
+function systemPromptFor(persona: Persona, customDescription?: string): string {
+  // v3 AC-18: custom persona uses the guardrail-wrapped user description; a missing
+  // description falls back to friend so an empty custom选择 never breaks the reply.
+  if (persona === 'custom') {
+    return customDescription ? customListenerPrompt(customDescription) : listenerPrompt('friend');
+  }
+  return listenerPrompt(persona);
+}
+
+async function* realRespondSource(
+  history: ChatMessage[],
+  persona: Persona,
+  customDescription?: string,
+): AsyncGenerator<string> {
   const stream = await client().chat.completions.create({
     model: env.LLM_MODEL,
     temperature: 0.7,
     stream: true,
-    messages: [{ role: 'system' as const, content: listenerPrompt(persona) }, ...history],
+    messages: [
+      { role: 'system' as const, content: systemPromptFor(persona, customDescription) },
+      ...history,
+    ],
     ...thinkingDisableParams(),
   } as Parameters<ReturnType<typeof client>['chat']['completions']['create']>[0] & { stream: true });
   const filter = createThinkFilter();
@@ -225,11 +247,20 @@ async function* realRespondSource(history: ChatMessage[], persona: Persona): Asy
   }
 }
 
-/** AC-16: persona selects the listener system prompt; default 'friend' = original behavior. */
-export function respond(history: ChatMessage[], persona: Persona = 'friend'): AsyncIterable<string> {
+/**
+ * AC-16/18: persona selects the listener system prompt; default 'friend' = original
+ * behavior. persona==='custom' uses customDescription (guardrail-wrapped in prompts.ts).
+ */
+export function respond(
+  history: ChatMessage[],
+  persona: Persona = 'friend',
+  customDescription?: string,
+): AsyncIterable<string> {
   logCall('respond');
   // Mock stub intentionally ignores persona — fixed reply keeps existing assertions green.
-  const source = env.LLM_MOCK ? mockRespondSource() : realRespondSource(history, persona);
+  const source = env.LLM_MOCK
+    ? mockRespondSource()
+    : realRespondSource(history, persona, customDescription);
   return withFirstTokenTimeout(source, FIRST_TOKEN_TIMEOUT_MS);
 }
 
@@ -415,5 +446,118 @@ export async function classifyMoodText(userText: string): Promise<MoodResult> {
       '只输出 JSON 对象 {"color":"...","label":"..."}，不要任何其他内容。',
     ]);
     return parseMoodJson(retryRaw);
+  }
+}
+
+// ---------- tarot portrait (v3 AC-19, JSON output, validated) ----------
+
+export interface TarotCardData {
+  archetype: string;
+  title: string;
+  upright: boolean;
+  keywords: string[];
+  reading: string;
+}
+
+export interface TarotReadingData {
+  cards: TarotCardData[];
+  summary: string;
+}
+
+const MOCK_TAROT: TarotReadingData = {
+  cards: [
+    {
+      archetype: 'mirror',
+      title: '照见自己',
+      upright: true,
+      keywords: ['自省', '诚实', '看清'],
+      reading:
+        '你在日记里一次次回看自己说过的话、做过的决定，像是对着镜子确认此刻的样子。这份愿意审视自己的诚实，是很多人没有的。',
+    },
+    {
+      archetype: 'key',
+      title: '未开的锁',
+      upright: false,
+      keywords: ['犹豫', '未启', '等待'],
+      reading:
+        '逆位的钥匙对应你反复提起却迟迟没动的那件事。答案其实握在你手里，只是还没决定要不要转动它。',
+    },
+    {
+      archetype: 'bridge',
+      title: '过渡的桥',
+      upright: true,
+      keywords: ['转变', '连接', '在路上'],
+      reading:
+        '你正站在两种生活之间的桥上——旧的还没放下，新的还没抵达。这种悬着的感觉不好受，但桥本身就意味着你在往前走。',
+    },
+  ],
+  summary:
+    '这三张牌合起来是一个正在过渡、也在诚实面对自己的人：你看得清自己，也知道那把钥匙在哪，只是还在桥上斟酌要不要迈出那一步。不着急，站在桥上本身就说明你没有退回去。',
+};
+
+function parseTarotJson(raw: string): TarotReadingData {
+  const stripped = raw.replace(/```(?:json)?/gi, '').trim();
+  const candidate = extractBalancedJsonObject(stripped);
+  if (!candidate) throw new LlmFormatError('no JSON object found in tarot output');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    throw new LlmFormatError('JSON.parse failed on tarot output');
+  }
+  const obj = parsed as { cards?: unknown; summary?: unknown };
+  if (!Array.isArray(obj.cards) || obj.cards.length !== 3) {
+    throw new LlmFormatError('tarot JSON must have exactly 3 cards');
+  }
+  if (typeof obj.summary !== 'string' || !obj.summary.trim()) {
+    throw new LlmFormatError('tarot JSON missing summary');
+  }
+  const seen = new Set<string>();
+  const cards: TarotCardData[] = obj.cards.map((c) => {
+    const card = c as Partial<TarotCardData>;
+    const archetype = typeof card.archetype === 'string' ? card.archetype.trim().toLowerCase() : '';
+    if (!(TAROT_ARCHETYPE_KEYS as readonly string[]).includes(archetype)) {
+      throw new LlmFormatError(`invalid tarot archetype "${card.archetype}"`);
+    }
+    if (seen.has(archetype)) throw new LlmFormatError(`duplicate tarot archetype "${archetype}"`);
+    seen.add(archetype);
+    if (typeof card.title !== 'string' || !card.title.trim()) {
+      throw new LlmFormatError('tarot card missing title');
+    }
+    if (typeof card.reading !== 'string' || !card.reading.trim()) {
+      throw new LlmFormatError('tarot card missing reading');
+    }
+    const keywords = Array.isArray(card.keywords)
+      ? card.keywords.filter((k): k is string => typeof k === 'string' && k.trim() !== '').slice(0, 4)
+      : [];
+    return {
+      archetype,
+      title: card.title.trim(),
+      upright: card.upright !== false, // default upright unless explicitly false
+      keywords,
+      reading: card.reading.trim(),
+    };
+  });
+  return { cards, summary: obj.summary.trim() };
+}
+
+/**
+ * Draw a 3-card tarot portrait from a digest of the user's diaries.
+ * One retry on format failure, then throws LlmFormatError (route → 502).
+ */
+export async function drawTarot(digest: string): Promise<TarotReadingData> {
+  logCall('drawTarot');
+  if (env.LLM_MOCK) return { cards: MOCK_TAROT.cards.map((c) => ({ ...c })), summary: MOCK_TAROT.summary };
+
+  const raw = await nonStreamCompletion(TAROT_PROMPT, [digest]);
+  try {
+    return parseTarotJson(raw);
+  } catch (err) {
+    if (!(err instanceof LlmFormatError)) throw err;
+    const retryRaw = await nonStreamCompletion(TAROT_PROMPT, [
+      digest,
+      '只输出规定格式的 JSON 对象（cards 恰好 3 个、archetype 取自给定清单且不重复），不要任何其他内容。',
+    ]);
+    return parseTarotJson(retryRaw);
   }
 }
