@@ -105,6 +105,14 @@ daily_prompts(date TEXT PK, content TEXT)
 | 情绪光谱（AC-15） | `diaries` 增列 `mood_color/mood_label`（启动迁移）；`services/mood.ts` 在 finish 与惰性收尾后 fire-and-forget 分类（幂等、吞错）；`GET /api/mood-today`；UI `client/src/mood.ts` 调色板 + 历史色条 + 光球 idle 染色 |
 | 倾听人格（AC-16） | `prompts.ts` 的 `listenerPrompt(persona)`（friend/roast/quiet）；`/messages` 与 `/retry` 接受 `persona`；选择存 `echodiary-persona`。roast 含【最高优先级】低落输入自动收敛规则与人身标签禁例 |
 
+## 4c. v3 增量（AC-17~20，2026-07-22）
+
+| 能力 | 承载 |
+|------|------|
+| 双声线（AC-17） | `client/src/tts/{types,webSpeechProvider,index}.ts`——TTS 抽象为 `TtsProvider` 接口，现用浏览器 speechSynthesis（她=美嘉 rate0.94/pitch0.92、他=Reed pitch0.72）。**中转站 Realtime 神经 TTS 已实测可用**（`POST /v1/realtime/client_secrets` + WSS，`Origin: https://chinzy.com`，GA-schema，音色 Serena/Ethan/Dylan/Sunny），待 Origin 白名单放行后新增 `relayProvider.ts` 切换即可，UI 与调用方不变。见 `docs/relay-handoff-tts.md` |
+| 自定义人格（AC-18） | `prompts.ts` 的 `customListenerPrompt(desc)`：用户描述设定风格，包裹在**优先级更高的护栏**内（低落必先温和承接、不诊断、不辱骂、长度与单一问号约束）；`sanitizePersonaDescription` 拒绝注入句式（→400）。`respond` 第三参传描述；`/messages`、`/retry` 接受 `personaDescription` |
+| 塔罗画像（AC-19/20） | 表 `tarot_readings(drawn_date PK, payload, ...)` 同日 UPSERT；`TAROT_PROMPT`（14 固定原型键、第二人称、必引日记）+ `drawTarot`（3 张校验、archetype 合法不重复、重试）；`GET/POST /api/tarot`（<2 篇 409）。前端 `pages/Tarot.tsx` 五阶段仪式 + `components/TarotCardFace.tsx` 14 手绘 SVG + `tarotArchetypes.ts` 前后端共享契约 |
+
 ## 5. 关键取舍（面试文档素材）
 
 - **better-sqlite3 而非 JSON 文件**：真实数据层更有说服力，同步 API 免去演示规模下的异步复杂度；风险=原生模块安装，兜底=lowdb（接口在 store.ts 内收敛，可替换）。
