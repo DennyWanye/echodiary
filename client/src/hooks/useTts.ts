@@ -22,10 +22,20 @@ import {
 } from 'react';
 import {
   DEFAULT_VOICE_PROFILE_ID,
+  getTtsEngine,
+  setTtsEngine as setTtsEngineStore,
+  subscribeEngine,
   ttsProvider,
+  TTS_ENGINES,
   VOICE_PROFILES,
 } from '../tts';
-import type { TtsSelection, TtsVoiceOption, VoiceProfile } from '../tts';
+import type {
+  TtsEngine,
+  TtsEngineOption,
+  TtsSelection,
+  TtsVoiceOption,
+  VoiceProfile,
+} from '../tts';
 
 const TTS_STORAGE_KEY = 'echodiary-tts';
 const VOICE_STORAGE_KEY = 'echodiary-voice';
@@ -126,10 +136,20 @@ export interface UseTtsApi {
   listVoices: () => TtsVoiceOption[];
   /** What would actually be spoken with the current (or given) selection. */
   describe: (profileId?: string) => TtsSelection | null;
+
+  /* --- engine choice (realtime / one-shot neural / browser), persisted --- */
+  engines: TtsEngineOption[];
+  ttsEngine: TtsEngine;
+  setTtsEngine: (engine: TtsEngine) => void;
 }
 
 export function useTts(): UseTtsApi {
   const persisted = useSyncExternalStore(subscribe, getSettings, getSettings);
+  const ttsEngine = useSyncExternalStore(
+    subscribeEngine,
+    getTtsEngine,
+    getTtsEngine,
+  );
   const [speaking, setSpeaking] = useState(false);
   /** Chrome fills the voice list asynchronously — re-render when it lands. */
   const [voicesTick, setVoicesTick] = useState(0);
@@ -255,5 +275,8 @@ export function useTts(): UseTtsApi {
     setManualVoiceURI,
     listVoices,
     describe,
+    engines: TTS_ENGINES,
+    ttsEngine,
+    setTtsEngine: setTtsEngineStore,
   };
 }

@@ -136,6 +136,48 @@
   color: var(--light-thinking);
 }
 
+/* --- TTS engine picker (AC-17: realtime / one-shot neural / browser) --- */
+
+.engine-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.engine-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  background: rgba(10, 11, 16, 0.5);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.engine-chip:hover {
+  border-color: var(--accent);
+}
+
+.engine-chip[data-active='true'] {
+  border-color: var(--accent);
+  background: rgba(127, 156, 245, 0.14);
+}
+
+.engine-chip-label {
+  font-size: 13px;
+  color: var(--screen-text);
+}
+
+.engine-chip-desc {
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
 /* --- voice profile cards (AC-17) --- */
 
 .voice-cards {

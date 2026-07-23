@@ -1,17 +1,20 @@
 /**
- * Realtime TTS SSE route (AC-17).
+ * Device TTS routes (AC-17). Two relay engines behind one capability probe:
  *
- * `GET /api/tts/status` — cheap capability probe for the client so it can fall
- * back to the browser engine when the relay isn't configured.
+ * `GET /api/tts/status` — reports which engines are usable so the client can
+ * pick / fall back: `{ realtime, speech, voices, defaultSpeechVoice }`.
  *
- * `GET /api/tts?text=&voice=` — opens the backend gateway and streams the
- * relay's neural audio to the browser as Server-Sent Events:
+ * `GET /api/tts?text=&voice=` — REALTIME engine: opens the backend WSS gateway
+ * and streams the relay's neural audio to the browser as Server-Sent Events:
  *   event: audio\ndata: <base64 PCM16 chunk>
  *   event: done\ndata: {}
  *   event: error\ndata: {"reason":"..."}
  * PCM16 is signed little-endian, 24 kHz, mono — the client plays it via Web
- * Audio. GET (not POST) so the browser's EventSource-style consumers and our
- * curl smoke tests both work; the text rides in the query string.
+ * Audio. GET (not POST) so EventSource-style consumers and curl both work.
+ *
+ * `GET /api/tts/speak?text=&voice=&format=` — ONE-SHOT engine: proxies the
+ * relay's `POST /v1/audio/speech` (CosyVoice) and returns the whole audio blob
+ * (mp3 by default) in one response. Cheaper, lower-latency, no streaming.
  */
 
 import { Router } from 'express';
@@ -21,11 +24,52 @@ import {
   resolveVoice,
   SUPPORTED_VOICES,
 } from '../services/realtimeTts.js';
+import {
+  synthesizeOnce,
+  speechConfigured,
+  DEFAULT_SPEECH_VOICE,
+} from '../services/speechTts.js';
 
 export const ttsRouter = Router();
 
 ttsRouter.get('/tts/status', (_req, res) => {
-  res.json({ realtime: realtimeConfigured(), voices: SUPPORTED_VOICES });
+  res.json({
+    realtime: realtimeConfigured(),
+    speech: speechConfigured(),
+    voices: SUPPORTED_VOICES,
+    defaultSpeechVoice: DEFAULT_SPEECH_VOICE,
+  });
+});
+
+const SPEECH_FORMATS = new Set(['mp3', 'wav', 'pcm', 'opus']);
+
+ttsRouter.get('/tts/speak', async (req, res) => {
+  const text = String(req.query.text ?? '').trim();
+  if (text === '') {
+    res.status(400).json({ error: 'empty_text' });
+    return;
+  }
+  if (!speechConfigured()) {
+    res.status(503).json({ error: 'speech_unavailable' });
+    return;
+  }
+  const voice =
+    typeof req.query.voice === 'string' && req.query.voice.trim()
+      ? req.query.voice.trim()
+      : DEFAULT_SPEECH_VOICE;
+  const fmtRaw = typeof req.query.format === 'string' ? req.query.format : 'mp3';
+  const format = SPEECH_FORMATS.has(fmtRaw) ? fmtRaw : 'mp3';
+
+  const result = await synthesizeOnce(text, voice, format);
+  if (!result.ok || !result.body) {
+    res
+      .status(result.status ?? 502)
+      .json({ error: 'speech_failed', detail: result.error });
+    return;
+  }
+  res.setHeader('Content-Type', result.contentType ?? 'audio/mpeg');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(result.body);
 });
 
 ttsRouter.get('/tts', async (req, res) => {

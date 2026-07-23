@@ -160,6 +160,22 @@ export default function SettingsPanel({
             </p>
           )}
 
+          <div className="engine-picker" role="group" aria-label="语音引擎">
+            {tts.engines.map((e) => (
+              <button
+                key={e.id}
+                type="button"
+                className="engine-chip"
+                data-active={tts.ttsEngine === e.id}
+                aria-pressed={tts.ttsEngine === e.id}
+                onClick={() => tts.setTtsEngine(e.id)}
+              >
+                <span className="engine-chip-label">{e.label}</span>
+                <span className="engine-chip-desc">{e.desc}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="voice-cards">
             {tts.profiles.map((p) => {
               const active = tts.voiceProfile === p.id;

@@ -28,15 +28,22 @@ const STREAM_URL = '/api/tts';
 const SAMPLE_RATE = 24000;
 
 /** Tuned persona id → relay voice. Falls back to the default voice. */
-const PROFILE_TO_VOICE: Record<string, string> = { her: 'Serena', him: 'Ethan' };
+const PROFILE_TO_VOICE: Record<string, string> = { her: 'Serena', him: 'Harvey' };
 const DEFAULT_RELAY_VOICE = 'Serena';
 
-/** All relay voices, for the manual dropdown / describe(). */
+/** The relay's full 11-voice roster (2026-07-23), for the manual dropdown. */
 const RELAY_VOICES: Array<{ voice: string; label: string }> = [
-  { voice: 'Serena', label: 'Serena · 成熟温柔女声' },
-  { voice: 'Ethan', label: 'Ethan · 低沉磁性男声' },
-  { voice: 'Dylan', label: 'Dylan' },
-  { voice: 'Sunny', label: 'Sunny' },
+  { voice: 'Serena', label: 'Serena · 成熟女声' },
+  { voice: 'Harvey', label: 'Harvey · 低沉沉稳男声' },
+  { voice: 'Maia', label: 'Maia · 温暖知性女声' },
+  { voice: 'Ethan', label: 'Ethan · 青年男声' },
+  { voice: 'Tina', label: 'Tina · 温暖女声' },
+  { voice: 'Momo', label: 'Momo · 活泼女声' },
+  { voice: 'Dylan', label: 'Dylan · 北京口音' },
+  { voice: 'Sunny', label: 'Sunny · 四川口音' },
+  { voice: 'Cindy', label: 'Cindy' },
+  { voice: 'Jennifer', label: 'Jennifer' },
+  { voice: 'Ryan', label: 'Ryan' },
 ];
 
 function voiceForProfile(profileId: string | undefined): string {

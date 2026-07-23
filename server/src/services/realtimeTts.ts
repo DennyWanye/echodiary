@@ -19,10 +19,25 @@ import WebSocket from 'ws';
 import { env } from '../env.js';
 
 const REALTIME_MODEL = 'qwen3.5-omni-realtime';
-const ORIGIN = 'https://chinzy.com';
 
-/** Voices the relay confirmed working; first is the product default. */
-export const SUPPORTED_VOICES = ['Serena', 'Ethan', 'Dylan', 'Sunny'] as const;
+/**
+ * The relay's full 11-voice roster (2026-07-23 relay update; discoverable via
+ * `GET /v1/realtime/voices`). Serena = 成熟女声, Harvey = 低沉沉稳男声,
+ * Maia = 温暖知性女声. First entry is the product default.
+ */
+export const SUPPORTED_VOICES = [
+  'Serena',
+  'Harvey',
+  'Maia',
+  'Ethan',
+  'Tina',
+  'Momo',
+  'Dylan',
+  'Sunny',
+  'Cindy',
+  'Jennifer',
+  'Ryan',
+] as const;
 export type RealtimeVoice = (typeof SUPPORTED_VOICES)[number];
 export const DEFAULT_VOICE: RealtimeVoice = 'Serena';
 
@@ -89,9 +104,13 @@ export async function synthesize(
     return;
   }
 
+  // The relay now allows server-side direct connections with no Origin header
+  // (a browser always sends Origin, so "no Origin" itself proves a non-browser
+  // client; the ephemeral token is the real gate, checked before Origin). We no
+  // longer forge `Origin: https://chinzy.com`.
   const url = `${env.OPENAI_BASE_URL.replace('https', 'wss')}/v1/realtime?model=${REALTIME_MODEL}`;
   const ws = new WebSocket(url, {
-    headers: { Authorization: `Bearer ${token}`, Origin: ORIGIN },
+    headers: { Authorization: `Bearer ${token}` },
   });
 
   await new Promise<void>((resolve) => {
