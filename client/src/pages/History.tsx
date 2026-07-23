@@ -97,7 +97,20 @@ export default function History() {
             className="weekly-echo-btn"
             onClick={() => setWeeklyOpen(true)}
           >
-            ✉ 本周回声
+            <svg
+              className="weekly-echo-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="m3.5 7 8.5 6 8.5-6" />
+            </svg>
+            本周回声
           </button>
           <Link to="/">回到设备</Link>
         </div>

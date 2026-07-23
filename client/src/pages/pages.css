@@ -400,6 +400,9 @@
 
 /* AC-14: 本周回声 entry button */
 .weekly-echo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 5px 14px;
   border: 1px solid #7a6a4f;
   border-radius: 999px;
@@ -408,6 +411,12 @@
   font-size: 13px;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.weekly-echo-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 .weekly-echo-btn:hover {
