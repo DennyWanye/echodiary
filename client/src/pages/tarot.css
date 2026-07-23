@@ -17,13 +17,16 @@
   --fan-gap: 68px;
 
   position: relative;
-  min-height: 100%;
+  /* Own the vertical scroll so tall phases (draw / reveal / summary) are always
+     reachable on short windows; clip only the horizontal star-dust bleed. */
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 20px 16px 72px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 18px;
-  overflow: hidden;
   color: var(--moon);
   background:
     radial-gradient(120% 90% at 50% -10%, #16182a 0%, var(--ink-2) 45%, var(--ink) 100%);
