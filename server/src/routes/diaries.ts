@@ -1,13 +1,14 @@
 import { Router, type Response } from 'express';
 import * as store from '../services/store.js';
 import { LlmTimeoutError, respond, type ChatMessage, type Persona } from '../services/llm.js';
+import { sanitizePersonaDescription } from '../prompts.js';
 import { classifyMoodFireAndForget } from '../services/mood.js';
 
 export const diariesRouter = Router();
 
-// ---------- persona (v2 AC-16) ----------
+// ---------- persona (v2 AC-16 / v3 AC-18) ----------
 
-const PERSONAS: readonly Persona[] = ['friend', 'roast', 'quiet'];
+const PERSONAS: readonly Persona[] = ['friend', 'roast', 'quiet', 'custom'];
 
 /**
  * Optional `persona` body field; absent/undefined → 'friend' (pre-v2 behavior, so old
@@ -19,6 +20,23 @@ function parsePersona(body: unknown): Persona | null {
   return typeof raw === 'string' && (PERSONAS as readonly string[]).includes(raw)
     ? (raw as Persona)
     : null;
+}
+
+/**
+ * Resolve the listening persona and, for 'custom' (AC-18), its natural-language
+ * description. The description is sanitized (injection-hijack patterns rejected);
+ * a bad one yields `invalid_persona_description` so the client degrades to 老友.
+ */
+function resolvePersona(
+  body: unknown,
+): { persona: Persona; description?: string } | { error: string } {
+  const persona = parsePersona(body);
+  if (!persona) return { error: 'invalid_persona' };
+  if (persona !== 'custom') return { persona };
+  const raw = (body as { personaDescription?: unknown } | undefined)?.personaDescription;
+  const description = typeof raw === 'string' ? sanitizePersonaDescription(raw) : null;
+  if (!description) return { error: 'invalid_persona_description' };
+  return { persona, description };
 }
 
 // ---------- SSE helpers (frame contract shared with the client agent — do not change) ----------
@@ -48,11 +66,12 @@ async function streamReply(
   history: ChatMessage[],
   persist: 'append' | 'replace',
   persona: Persona,
+  customDescription?: string,
 ): Promise<void> {
   startSse(res);
   let full = '';
   try {
-    for await (const token of respond(history, persona)) {
+    for await (const token of respond(history, persona, customDescription)) {
       full += token;
       sseSend(res, 'token', { t: token });
     }
@@ -118,11 +137,12 @@ diariesRouter.post('/diaries/:id/messages', async (req, res) => {
     res.status(400).json({ error: 'invalid_content' });
     return;
   }
-  const persona = parsePersona(body);
-  if (!persona) {
-    res.status(400).json({ error: 'invalid_persona' });
+  const resolved = resolvePersona(body);
+  if ('error' in resolved) {
+    res.status(400).json({ error: resolved.error });
     return;
   }
+  const { persona, description } = resolved;
 
   // Continue-writing semantics: a finished diary is reopened; the idle-cleanup will
   // close it again later.
@@ -139,7 +159,7 @@ diariesRouter.post('/diaries/:id/messages', async (req, res) => {
   const history: ChatMessage[] = store
     .getMessages(diary.id)
     .map((m) => ({ role: m.role, content: m.content }));
-  await streamReply(res, diary.id, history, 'append', persona);
+  await streamReply(res, diary.id, history, 'append', persona, description);
 });
 
 diariesRouter.post('/diaries/:id/retry', async (req, res) => {
@@ -148,11 +168,12 @@ diariesRouter.post('/diaries/:id/retry', async (req, res) => {
     res.status(404).json({ error: 'not_found' });
     return;
   }
-  const persona = parsePersona(req.body);
-  if (!persona) {
-    res.status(400).json({ error: 'invalid_persona' });
+  const resolved = resolvePersona(req.body);
+  if ('error' in resolved) {
+    res.status(400).json({ error: resolved.error });
     return;
   }
+  const { persona, description } = resolved;
   const messages = store.getMessages(diary.id);
   if (messages.length === 0) {
     res.status(400).json({ error: 'empty_diary' });
@@ -163,7 +184,7 @@ diariesRouter.post('/diaries/:id/retry', async (req, res) => {
   const lastMessage = messages[messages.length - 1];
   const base = lastMessage && lastMessage.role === 'assistant' ? messages.slice(0, -1) : messages;
   const history: ChatMessage[] = base.map((m) => ({ role: m.role, content: m.content }));
-  await streamReply(res, diary.id, history, 'replace', persona);
+  await streamReply(res, diary.id, history, 'replace', persona, description);
 });
 
 diariesRouter.post('/diaries/:id/finish', (req, res) => {
