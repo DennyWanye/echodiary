@@ -9,6 +9,13 @@
       "port": 3001
     },
     {
+      "name": "echodiary-server-live",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["tsx", "server/src/index.ts"],
+      "env": { "PORT": "3001" },
+      "port": 3001
+    },
+    {
       "name": "echodiary-client",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--prefix", "client"],

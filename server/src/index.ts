@@ -6,6 +6,7 @@ import { diariesRouter } from './routes/diaries.js';
 import { cardsRouter } from './routes/cards.js';
 import { shareRouter } from './routes/share.js';
 import { miscRouter } from './routes/misc.js';
+import { ttsRouter } from './routes/tts.js';
 import * as store from './services/store.js';
 import { classifyMoodFireAndForget } from './services/mood.js';
 
@@ -20,6 +21,7 @@ app.use('/api', miscRouter);
 app.use('/api', diariesRouter);
 app.use('/api', cardsRouter);
 app.use('/api', shareRouter);
+app.use('/api', ttsRouter);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientDist = path.resolve(__dirname, '../../client/dist');

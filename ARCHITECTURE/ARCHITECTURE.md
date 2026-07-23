@@ -109,7 +109,7 @@ daily_prompts(date TEXT PK, content TEXT)
 
 | 能力 | 承载 |
 |------|------|
-| 双声线（AC-17） | `client/src/tts/{types,webSpeechProvider,index}.ts`——TTS 抽象为 `TtsProvider` 接口，现用浏览器 speechSynthesis（她=美嘉 rate0.94/pitch0.92、他=Reed pitch0.72）。**中转站 Realtime 神经 TTS 已实测可用**（`POST /v1/realtime/client_secrets` + WSS，`Origin: https://chinzy.com`，GA-schema，音色 Serena/Ethan/Dylan/Sunny），待 Origin 白名单放行后新增 `relayProvider.ts` 切换即可，UI 与调用方不变。见 `docs/relay-handoff-tts.md` |
+| 双声线（AC-17） | `client/src/tts/{types,webSpeechProvider,relayProvider,index}.ts`——TTS 抽象为 `TtsProvider` 接口，`index.ts` 为组合器：realtime 可用走 `relayProvider`，否则回退 `webSpeechProvider`（她=美嘉、他=Reed）。**已直连中转站 Realtime 神经 TTS**：后端网关 `server/src/services/realtimeTts.ts` 持 `Origin: https://chinzy.com` 代理 WSS（浏览器无法伪造该头，故必须后端代理），`POST /v1/realtime/client_secrets` 取临时票→WSS `session.update`(GA-schema `type:'realtime'`)→**等 `session.updated` ack 再发 `response.create`**（消除首音频竞态，6/6 稳定 4–7s）→PCM16 24k 单声道 base64 音频帧；路由 `server/src/routes/tts.ts` 以 SSE(`event:audio/done/error`) 下发，前端 `relayProvider` Web Audio 逐帧解码无缝排程播放。她→Serena、他→Ethan，默认 Serena；某次流零音频自动回退 speechSynthesis。见 `docs/relay-handoff-tts.md` |
 | 自定义人格（AC-18） | `prompts.ts` 的 `customListenerPrompt(desc)`：用户描述设定风格，包裹在**优先级更高的护栏**内（低落必先温和承接、不诊断、不辱骂、长度与单一问号约束）；`sanitizePersonaDescription` 拒绝注入句式（→400）。`respond` 第三参传描述；`/messages`、`/retry` 接受 `personaDescription` |
 | 塔罗画像（AC-19/20） | 表 `tarot_readings(drawn_date PK, payload, ...)` 同日 UPSERT；`TAROT_PROMPT`（14 固定原型键、第二人称、必引日记）+ `drawTarot`（3 张校验、archetype 合法不重复、重试）；`GET/POST /api/tarot`（<2 篇 409）。前端 `pages/Tarot.tsx` 五阶段仪式 + `components/TarotCardFace.tsx` 14 手绘 SVG + `tarotArchetypes.ts` 前后端共享契约 |
 
