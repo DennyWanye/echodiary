@@ -4,3 +4,6 @@ data/
 .env
 .DS_Store
 *.log
+
+# 面试作业原题（招聘方题目，不公开）
+*.pdf
